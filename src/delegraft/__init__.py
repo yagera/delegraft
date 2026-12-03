@@ -1,0 +1,1 @@
+"""Delegraft domain and interfaces."""
