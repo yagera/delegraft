@@ -6,7 +6,8 @@ from pathlib import Path
 from delegraft.core import AgentEvent, ExecutionRequest, State
 from delegraft.ownership import OwnerLock
 from delegraft.storage import Store
-from delegraft.workspace import create_workspace
+from delegraft.workspace import Workspace, changes, create_workspace
+from delegraft.verification import verify
 
 
 class TaskManager:
@@ -16,6 +17,7 @@ class TaskManager:
         self.lock.acquire()
         try:
             self.store = Store(state_dir / 'tasks.sqlite3')
+            self.store.connection.execute("CREATE TABLE IF NOT EXISTS task_details (task_id TEXT PRIMARY KEY REFERENCES tasks(id), workspace TEXT, base TEXT, verification_exit INTEGER, verification_timed_out INTEGER, review TEXT)")
             self.store.recover()
         except BaseException:
             self.lock.close()
@@ -39,6 +41,7 @@ class TaskManager:
         try:
             self.store.move(task_id, State.QUEUED, State.RUNNING)
             workspace = await asyncio.to_thread(create_workspace, repo, root)
+            self.store.connection.execute('INSERT INTO task_details(task_id,workspace,base) VALUES (?,?,?)', (task_id, str(workspace.path), workspace.base_commit))
             request = ExecutionRequest(task_id, uuid.uuid4().hex, prompt, workspace.path, model)
             async for event in self.adapter.run(request):
                 # Preserve only an allowlisted event type, not untrusted raw event content.
@@ -60,6 +63,51 @@ class TaskManager:
                 self.store.move(task_id, current, State.FAILED)
         finally:
             self.running.pop(task_id, None)
+
+    def result(self, task_id: str) -> dict:
+        state = self.store.state(task_id)
+        row = self.store.connection.execute('SELECT verification_exit, verification_timed_out, review FROM task_details WHERE task_id=?', (task_id,)).fetchone()
+        return {'task_id': task_id, 'state': state.value, 'verification_exit': row[0] if row else None,
+                'verification_timed_out': bool(row[1]) if row and row[1] is not None else None,
+                'review': row[2] if row else None}
+
+    def diff(self, task_id: str) -> tuple[bytes, list[str]]:
+        row = self.store.connection.execute('SELECT workspace,base FROM task_details WHERE task_id=?', (task_id,)).fetchone()
+        if row is None:
+            raise KeyError(task_id)
+        return changes(Workspace(Path(row[0]), row[1]))
+
+    async def verify_task(self, task_id: str, trusted_command: tuple[str, ...]):
+        # Only the orchestrator supplies this argument; worker events are never commands.
+        row = self.store.connection.execute('SELECT workspace FROM task_details WHERE task_id=?', (task_id,)).fetchone()
+        if row is None:
+            raise KeyError(task_id)
+        self.store.move(task_id, State.VERIFICATION_PENDING, State.VERIFYING)
+        try:
+            outcome = await asyncio.to_thread(verify, Path(row[0]), trusted_command)
+            self.store.connection.execute('UPDATE task_details SET verification_exit=?, verification_timed_out=? WHERE task_id=?', (outcome.exit_code, int(outcome.timed_out), task_id))
+            self.store.move(task_id, State.VERIFYING, State.REVIEW_PENDING)
+            return outcome
+        except BaseException:
+            self.store.move(task_id, State.VERIFYING, State.INTERRUPTED)
+            raise
+
+    def review(self, task_id: str, decision: str):
+        if decision not in ('accept', 'reject', 'request_changes'):
+            raise ValueError('Invalid review decision')
+        result = self.result(task_id)
+        if decision == 'accept' and (result['verification_exit'] != 0 or result['verification_timed_out'] is not False):
+            raise ValueError('Acceptance requires successful independent verification')
+        target = {'accept': State.ACCEPTED, 'reject': State.REJECTED, 'request_changes': State.CHANGES_REQUESTED}[decision]
+        # Both decision and state are committed atomically.
+        self.store.connection.execute('BEGIN IMMEDIATE')
+        try:
+            self.store.move(task_id, State.REVIEW_PENDING, target)
+            self.store.connection.execute('UPDATE task_details SET review=? WHERE task_id=?', (decision, task_id))
+            self.store.connection.execute('COMMIT')
+        except BaseException:
+            self.store.connection.execute('ROLLBACK')
+            raise
 
     async def cancel(self, task_id: str):
         task = self.running.get(task_id)

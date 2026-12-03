@@ -6,6 +6,7 @@ from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 from delegraft.adapters.opencode import OpenCodeAdapter
 from delegraft.manager import TaskManager
+from delegraft.profiles import ExecutionProfile, require_execution
 
 manager: TaskManager | None = None
 
@@ -28,17 +29,21 @@ mcp = FastMCP('Delegraft', lifespan=lifespan)
 @mcp.tool()
 def list_agents() -> dict:
     """List configured experimental agents and execution availability."""
-    return {'agents': [{'id': 'opencode', 'transport': 'cli-jsonl', 'execution_enabled': False}]}
+    return {'profile': ExecutionProfile.OBSERVE.value, 'agents': [{'id': 'opencode', 'transport': 'cli-jsonl', 'execution_enabled': False}]}
 
 
 @mcp.tool()
 def delegate_task(prompt: str) -> dict:
     """Submit a task; disabled until the worker has a verified isolation backend."""
-    return {'error': 'policy_denied', 'message': 'Worker execution disabled: isolation is not verified'}
+    try:
+        require_execution(ExecutionProfile.OBSERVE, backend_verified=False, project_allowed=False)
+    except PermissionError as exc:
+        return {'error': 'policy_denied', 'message': str(exc)}
+    raise RuntimeError('No verified execution backend configured')
 
 
 @mcp.tool()
-def get_task_status(task_id: str) -> dict:
+async def get_task_status(task_id: str) -> dict:
     """Get a previously persisted task state."""
     if manager is None:
         return {'error': 'unavailable'}
@@ -46,6 +51,42 @@ def get_task_status(task_id: str) -> dict:
         return {'task_id': task_id, 'state': manager.store.state(task_id).value}
     except KeyError:
         return {'error': 'not_found'}
+
+
+
+@mcp.tool()
+async def get_task_result(task_id: str) -> dict:
+    """Return compact verification and review status."""
+    if manager is None:
+        return {'error': 'unavailable'}
+    try:
+        return manager.result(task_id)
+    except KeyError:
+        return {'error': 'not_found'}
+
+
+@mcp.tool()
+async def get_task_diff(task_id: str) -> dict:
+    """Return a bounded task diff."""
+    if manager is None:
+        return {'error': 'unavailable'}
+    try:
+        diff, files = manager.diff(task_id)
+        return {'diff': diff[:32768].decode('utf-8', 'replace'), 'truncated': len(diff) > 32768, 'files': files[:100]}
+    except (KeyError, ValueError):
+        return {'error': 'not_found'}
+
+
+@mcp.tool()
+async def review_task(task_id: str, decision: str) -> dict:
+    """Record accept, reject, or request_changes after independent verification."""
+    if manager is None:
+        return {'error': 'unavailable'}
+    try:
+        manager.review(task_id, decision)
+        return manager.result(task_id)
+    except (KeyError, ValueError):
+        return {'error': 'invalid_review_or_task'}
 
 
 def serve():

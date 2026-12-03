@@ -36,10 +36,36 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(manager.store.state(task_id), State.VERIFICATION_PENDING)
             self.assertNotIn('secret-test-value', str(manager.store.events(task_id)))
             self.assertEqual((repo / 'file').read_text(), 'original')
+            diff, files = manager.diff(task_id)
+            self.assertIn(b'+changed', diff)
+            self.assertIn('file', files)
+            import sys
+            outcome = await manager.verify_task(task_id, (sys.executable, '-c', 'raise SystemExit(0)'))
+            self.assertEqual(outcome.exit_code, 0)
+            self.assertEqual(manager.result(task_id)['state'], 'review_pending')
+            manager.review(task_id, 'accept')
+            self.assertEqual(manager.result(task_id)['review'], 'accept')
             await manager.close()
             restarted = TaskManager(state, FakeAdapter())
-            self.assertEqual(restarted.store.state(task_id), State.VERIFICATION_PENDING)
+            self.assertEqual(restarted.store.state(task_id), State.ACCEPTED)
             await restarted.close()
+
+    async def test_failed_verification_cannot_be_accepted(self):
+        import sys
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manager = TaskManager(root / 'state', FakeAdapter())
+            manager.store.create('failed')
+            manager.store.connection.execute('INSERT INTO task_details(task_id, workspace, base) VALUES (?, ?, ?)', ('failed', str(root), 'none'))
+            manager.store.move('failed', State.CREATED, State.QUEUED)
+            manager.store.move('failed', State.QUEUED, State.RUNNING)
+            manager.store.move('failed', State.RUNNING, State.VERIFICATION_PENDING)
+            await manager.verify_task('failed', (sys.executable, '-c', 'raise SystemExit(1)'))
+            with self.assertRaises(ValueError):
+                manager.review('failed', 'accept')
+            manager.review('failed', 'reject')
+            self.assertEqual(manager.result('failed')['review'], 'reject')
+            await manager.close()
 
     async def test_execution_disabled(self):
         with tempfile.TemporaryDirectory() as directory:

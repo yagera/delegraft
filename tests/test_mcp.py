@@ -18,6 +18,8 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                     await session.initialize()
                     tools = await session.list_tools()
                     names = {tool.name for tool in tools.tools}
-                    self.assertTrue({'list_agents', 'delegate_task', 'get_task_status'} <= names)
+                    self.assertTrue({'list_agents', 'delegate_task', 'get_task_status', 'get_task_result', 'get_task_diff', 'review_task'} <= names)
+                    status = await session.call_tool('get_task_status', {'task_id': 'unknown'})
+                    self.assertIn('not_found', json.dumps(status.model_dump()))
                     result = await session.call_tool('delegate_task', {'prompt': 'test'})
                     self.assertIn('policy_denied', json.dumps(result.model_dump()))
