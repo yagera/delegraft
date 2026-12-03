@@ -23,3 +23,44 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn('not_found', json.dumps(status.model_dump()))
                     result = await session.call_tool('delegate_task', {'prompt': 'test'})
                     self.assertIn('policy_denied', json.dumps(result.model_dump()))
+
+    async def test_complete_fake_adapter_lifecycle_over_stdio(self):
+        import asyncio
+        import subprocess
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / 'repo'
+            repo.mkdir()
+            def git(*args):
+                subprocess.run(['git', '-C', str(repo), *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            git('init', '-q')
+            (repo / 'answer.py').write_text('def answer():\n    return 0\n')
+            git('add', 'answer.py')
+            git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'initial')
+            env = dict(os.environ, DELEGRAFT_STATE_DIR=str(root / 'state'), TEST_REPO=str(repo), TEST_WORKTREES=directory)
+            script = Path(__file__).with_name('mcp_fixture_server.py')
+            params = StdioServerParameters(command=sys.executable, args=[str(script)], env=env)
+            async with stdio_client(params) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    async def call(name, args):
+                        result = await session.call_tool(name, args)
+                        self.assertFalse(result.isError, result)
+                        return result.structuredContent or json.loads(result.content[0].text)
+                    submitted = await call('delegate_task', {'prompt': 'Fix the function'})
+                    task_id = submitted['task_id']
+                    for _ in range(100):
+                        status = await call('get_task_status', {'task_id': task_id})
+                        if status['state'] != 'running' and status['state'] != 'queued':
+                            break
+                        await asyncio.sleep(.02)
+                    self.assertEqual(status['state'], 'verification_pending')
+                    diff = await call('get_task_diff', {'task_id': task_id})
+                    self.assertIn('+    return 42', diff['diff'])
+                    checked = await call('verify_task', {'task_id': task_id})
+                    self.assertEqual(checked['verification_exit'], 0)
+                    review = await call('review_task', {'task_id': task_id, 'decision': 'accept'})
+                    self.assertEqual(review['state'], 'accepted')
+                    self.assertEqual(review['session_id'], 'fixture-session')
+            self.assertIn('return 0', (repo / 'answer.py').read_text())

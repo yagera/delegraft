@@ -33,13 +33,18 @@ def list_agents() -> dict:
 
 
 @mcp.tool()
-def delegate_task(prompt: str) -> dict:
-    """Submit a task; disabled until the worker has a verified isolation backend."""
+async def delegate_task(prompt: str) -> dict:
+    """Submit work to the explicitly configured project."""
+    if manager is None or not manager.execution_allowed:
+        return {'error': 'policy_denied', 'message': 'Execution is not enabled for this server'}
+    settings = getattr(manager, 'execution_settings', None)
+    if settings is None:
+        return {'error': 'policy_denied', 'message': 'No approved project and execution settings'}
     try:
-        require_execution(ExecutionProfile.OBSERVE, backend_verified=False, project_allowed=False)
-    except PermissionError as exc:
+        task_id = manager.submit(settings['repo'], settings['root'], prompt, settings['model'])
+        return {'task_id': task_id}
+    except (ValueError, PermissionError) as exc:
         return {'error': 'policy_denied', 'message': str(exc)}
-    raise RuntimeError('No verified execution backend configured')
 
 
 @mcp.tool()
@@ -88,6 +93,33 @@ async def review_task(task_id: str, decision: str) -> dict:
     except (KeyError, ValueError):
         return {'error': 'invalid_review_or_task'}
 
+
+
+@mcp.tool()
+async def cancel_task(task_id: str) -> dict:
+    """Cancel a task owned by this server."""
+    if manager is None:
+        return {'error': 'unavailable'}
+    try:
+        await manager.cancel(task_id)
+        return manager.result(task_id)
+    except KeyError:
+        return {'error': 'not_found_or_not_running'}
+
+
+@mcp.tool()
+async def verify_task(task_id: str) -> dict:
+    """Run the verifier configured by the server operator, never by the worker."""
+    if manager is None:
+        return {'error': 'unavailable'}
+    settings = getattr(manager, 'execution_settings', None)
+    if settings is None or not settings.get('verification'):
+        return {'error': 'policy_denied', 'message': 'No trusted verification command configured'}
+    try:
+        await manager.verify_task(task_id, settings['verification'])
+        return manager.result(task_id)
+    except (KeyError, ValueError):
+        return {'error': 'invalid_state_or_task'}
 
 def serve():
     mcp.run(transport='stdio')
