@@ -12,7 +12,7 @@ from delegraft.ownership import OwnershipError
 class FakeAdapter:
     async def run(self, request):
         (request.workspace / 'file').write_text('changed')
-        yield AgentEvent('text', {'type': 'text', 'text': 'secret-test-value'})
+        yield AgentEvent('text', {'type': 'text', 'text': 'secret-test-value', 'sessionID': 'session-test'})
 
 
 class ManagerTests(unittest.IsolatedAsyncioTestCase):
@@ -34,6 +34,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             task_id = manager.submit(repo, root, 'fix', 'model')
             await manager.running[task_id]
             self.assertEqual(manager.store.state(task_id), State.VERIFICATION_PENDING)
+            self.assertEqual(manager.result(task_id)['session_id'], 'session-test')
             self.assertNotIn('secret-test-value', str(manager.store.events(task_id)))
             self.assertEqual((repo / 'file').read_text(), 'original')
             diff, files = manager.diff(task_id)

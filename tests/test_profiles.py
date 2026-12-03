@@ -13,3 +13,11 @@ class ProfileTests(unittest.TestCase):
                 require_execution(profile, backend_verified=False, project_allowed=True)
             with self.assertRaises(PermissionError):
                 require_execution(profile, backend_verified=True, project_allowed=False)
+
+    def test_native_requires_explicit_consent_and_verified_policy(self):
+        for consent, policy, allowed in ((False, True, True), (True, False, True), (True, True, False)):
+            with self.assertRaises(PermissionError):
+                require_execution(ExecutionProfile.NATIVE, backend_verified=False, project_allowed=allowed,
+                                  native_consent=consent, client_policy_verified=policy)
+        require_execution(ExecutionProfile.NATIVE, backend_verified=False, project_allowed=True,
+                          native_consent=True, client_policy_verified=True)

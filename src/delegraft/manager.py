@@ -1,5 +1,6 @@
 """Experimental task lifecycle. Production execution remains disabled pending isolation."""
 import asyncio
+import re
 import uuid
 from pathlib import Path
 
@@ -18,6 +19,9 @@ class TaskManager:
         try:
             self.store = Store(state_dir / 'tasks.sqlite3')
             self.store.connection.execute("CREATE TABLE IF NOT EXISTS task_details (task_id TEXT PRIMARY KEY REFERENCES tasks(id), workspace TEXT, base TEXT, verification_exit INTEGER, verification_timed_out INTEGER, review TEXT)")
+            columns = {row[1] for row in self.store.connection.execute('PRAGMA table_info(task_details)')}
+            if 'session_id' not in columns:
+                self.store.connection.execute('ALTER TABLE task_details ADD COLUMN session_id TEXT')
             self.store.recover()
         except BaseException:
             self.lock.close()
@@ -46,6 +50,9 @@ class TaskManager:
             async for event in self.adapter.run(request):
                 # Preserve only an allowlisted event type, not untrusted raw event content.
                 kind = event.kind if event.kind in {'step_start', 'step_finish', 'text'} else 'other'
+                session_id = event.raw.get('sessionID')
+                if isinstance(session_id, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,128}', session_id):
+                    self.store.connection.execute('UPDATE task_details SET session_id=? WHERE task_id=?', (session_id, task_id))
                 safe = AgentEvent(kind, {'type': kind})
                 self.store.append(task_id, uuid.uuid4().hex, safe)
             self.store.move(task_id, State.RUNNING, State.VERIFICATION_PENDING)
@@ -66,10 +73,10 @@ class TaskManager:
 
     def result(self, task_id: str) -> dict:
         state = self.store.state(task_id)
-        row = self.store.connection.execute('SELECT verification_exit, verification_timed_out, review FROM task_details WHERE task_id=?', (task_id,)).fetchone()
+        row = self.store.connection.execute('SELECT verification_exit, verification_timed_out, review, session_id FROM task_details WHERE task_id=?', (task_id,)).fetchone()
         return {'task_id': task_id, 'state': state.value, 'verification_exit': row[0] if row else None,
                 'verification_timed_out': bool(row[1]) if row and row[1] is not None else None,
-                'review': row[2] if row else None}
+                'review': row[2] if row else None, 'session_id': row[3] if row else None}
 
     def diff(self, task_id: str) -> tuple[bytes, list[str]]:
         row = self.store.connection.execute('SELECT workspace,base FROM task_details WHERE task_id=?', (task_id,)).fetchone()

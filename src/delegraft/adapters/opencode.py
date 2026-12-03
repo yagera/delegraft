@@ -96,7 +96,10 @@ class OpenCodeAdapter:
                     total += len(line)
                     if total > self.config.max_output_bytes:
                         raise AdapterError("Output exceeds size limit")
-                    yield parse_event(line, self.config.max_event_bytes)
+                    event = parse_event(line, self.config.max_event_bytes)
+                    yield event
+                    if event.kind == 'error':
+                        raise AdapterError('OpenCode reported an error event')
                 code = await process.wait()
                 if code:
                     raise AdapterError(f"OpenCode exited with status {code}")

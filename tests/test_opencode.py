@@ -34,6 +34,16 @@ class SubprocessTests(unittest.IsolatedAsyncioTestCase):
                     events.append(event.kind)
             self.assertEqual(events, ['text'])
 
+    async def test_error_event_fails_even_with_zero_exit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / 'fake'
+            script.write_text('#!/bin/sh\nprintf \'{"type":"error"}\\n\'\n')
+            script.chmod(0o755)
+            request = ExecutionRequest('task', 'attempt', 'hello', Path(directory), 'model')
+            with self.assertRaises(AdapterError):
+                async for _ in OpenCodeAdapter(OpenCodeConfig(executable=str(script))).run(request):
+                    pass
+
     async def test_invalid_workspace(self):
         request = ExecutionRequest('task', 'attempt', 'hello', Path('/not/a/workspace'), 'model')
         with self.assertRaises(AdapterError):
