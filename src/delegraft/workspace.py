@@ -39,7 +39,7 @@ def create_workspace(repo: Path, root: Path) -> Workspace:
 
 
 def changes(workspace: Workspace, max_bytes: int = 1024 * 1024) -> tuple[bytes, list[str]]:
-    """Return tracked diff and changed paths; untracked contents are not in the diff."""
+    """Return tracked and regular untracked diffs and changed paths."""
     diff = _git(workspace.path, 'diff', '--no-ext-diff', '--binary', workspace.base_commit, '--')
     if len(diff) > max_bytes:
         raise WorkspaceError('Diff exceeds size limit')
@@ -48,4 +48,21 @@ def changes(workspace: Workspace, max_bytes: int = 1024 * 1024) -> tuple[bytes, 
     if len(raw) > max_bytes:
         raise WorkspaceError('Status exceeds size limit')
     names = [entry[3:].decode('utf-8', 'surrogateescape') for entry in raw.split(b'\0') if entry]
+    for entry in raw.split(b'\0'):
+        if not entry.startswith(b'?? '):
+            continue
+        name = entry[3:].decode('utf-8', 'surrogateescape')
+        candidate = workspace.path / name
+        if (candidate.is_symlink() or not candidate.is_file()
+                or workspace.path.resolve() not in candidate.resolve().parents
+                or candidate.stat().st_size > max_bytes):
+            raise WorkspaceError('Untracked path is unsafe or too large')
+        result = subprocess.run(['git', '-C', str(workspace.path), 'diff', '--no-index',
+                                 '--no-ext-diff', '--binary', '--', '/dev/null', name],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        if result.returncode not in (0, 1):
+            raise WorkspaceError('Cannot collect untracked diff')
+        diff += result.stdout
+        if len(diff) > max_bytes:
+            raise WorkspaceError('Diff exceeds size limit')
     return diff, names

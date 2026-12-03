@@ -25,6 +25,7 @@ class WorkspaceTests(unittest.TestCase):
             (workspace.path / 'new.txt').write_text('new\n')
             diff, files = changes(workspace)
             self.assertIn(b'+after', diff)
+            self.assertIn(b'+new', diff)
             self.assertEqual(set(files), {'file.txt', 'new.txt'})
             self.assertEqual((repo / 'file.txt').read_text(), 'before\n')
             (repo / 'dirty').write_text('x')
