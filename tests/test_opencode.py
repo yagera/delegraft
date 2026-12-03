@@ -1,0 +1,66 @@
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+
+from delegraft.adapters.opencode import AdapterError, OpenCodeAdapter, OpenCodeConfig, parse_event
+from delegraft.core import ExecutionRequest
+
+
+class ParserTests(unittest.TestCase):
+    def test_unknown_event_preserved(self):
+        event = parse_event(b'{"type":"future","extra":42}')
+        self.assertEqual(event.raw["extra"], 42)
+
+    def test_malformed_and_oversized(self):
+        for data in (b'{', b'[]', b'{"type":1}'):
+            with self.subTest(data=data), self.assertRaises(AdapterError):
+                parse_event(data)
+        with self.assertRaises(AdapterError):
+            parse_event(b'{"type":"text"}', 2)
+
+
+class SubprocessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stream_and_timeout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / 'fake'
+            script.write_text('#!/bin/sh\nprintf \'{"type":"text"}\\n\'\nsleep 30\n')
+            script.chmod(0o755)
+            adapter = OpenCodeAdapter(OpenCodeConfig(executable=str(script), timeout_seconds=0.1))
+            request = ExecutionRequest('task', 'attempt', 'hello', Path(directory), 'model')
+            events = []
+            with self.assertRaises(TimeoutError):
+                async for event in adapter.run(request):
+                    events.append(event.kind)
+            self.assertEqual(events, ['text'])
+
+    async def test_invalid_workspace(self):
+        request = ExecutionRequest('task', 'attempt', 'hello', Path('/not/a/workspace'), 'model')
+        with self.assertRaises(AdapterError):
+            async for _ in OpenCodeAdapter().run(request):
+                pass
+
+    async def test_cancel_stops_child(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / 'fake'
+            script.write_text('#!/bin/sh\nsleep 30\n')
+            script.chmod(0o755)
+            adapter = OpenCodeAdapter(OpenCodeConfig(executable=str(script)))
+            request = ExecutionRequest('task', 'attempt', 'hello', Path(directory), 'model')
+
+            async def consume():
+                async for _ in adapter.run(request):
+                    pass
+
+            task = asyncio.create_task(consume())
+            await asyncio.sleep(0.1)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(task, 3)
+
+class DoctorTests(unittest.TestCase):
+    def test_explicit_executable_and_missing(self):
+        from delegraft.cli import inspect_client
+        import sys
+        self.assertTrue(inspect_client('codex', sys.executable)['available'])
+        self.assertFalse(inspect_client('codex', '/nonexistent/delegraft-client')['available'])

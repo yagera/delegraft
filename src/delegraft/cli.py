@@ -2,14 +2,41 @@
 import argparse
 import json
 import shutil
+import subprocess
+
+
+def inspect_client(name: str, executable: str) -> dict:
+    resolved = shutil.which(executable)
+    result = {'executable': resolved, 'available': bool(resolved), 'capabilities': None}
+    if name != 'opencode' or not resolved:
+        return result
+    try:
+        completed = subprocess.run([resolved, 'run', '--help'], capture_output=True,
+                                   text=True, timeout=5, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return result
+    if completed.returncode == 0:
+        help_text = completed.stdout
+        result['capabilities'] = {'json_output': '--format' in help_text and 'json' in help_text,
+                                  'session_selection': '--session' in help_text}
+    return result
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="delegraft")
-    sub = parser.add_subparsers(dest="command", required=True)
-    doctor = sub.add_parser("doctor", help="Locate agent executables on PATH")
-    doctor.add_argument("--json", action="store_true")
+    parser = argparse.ArgumentParser(prog='delegraft')
+    sub = parser.add_subparsers(dest='command', required=True)
+    doctor = sub.add_parser('doctor', help='Inspect agent executables')
+    doctor.add_argument('--json', action='store_true')
+    doctor.add_argument('--codex', default='codex', help='Codex executable name or absolute path')
+    doctor.add_argument('--opencode', default='opencode', help='OpenCode executable name or absolute path')
     args = parser.parse_args()
-    if args.command == "doctor":
-        result = {name: shutil.which(name) for name in ("codex", "opencode", "git")}
-        print(json.dumps(result) if args.json else "\n".join(f"{k}: {v or 'not found'}" for k, v in result.items()))
+    if args.command == 'doctor':
+        result = {name: inspect_client(name, executable) for name, executable in
+                  (('codex', args.codex), ('opencode', args.opencode), ('git', 'git'))}
+        if args.json:
+            print(json.dumps(result))
+        else:
+            for name, info in result.items():
+                print(f"{name}: {info['executable'] or 'not found'}")
+                if info['capabilities'] is not None:
+                    print(f"  capabilities: {info['capabilities']}")
