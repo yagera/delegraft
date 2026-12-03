@@ -29,7 +29,14 @@ def main() -> None:
     doctor.add_argument('--json', action='store_true')
     doctor.add_argument('--codex', default='codex', help='Codex executable name or absolute path')
     doctor.add_argument('--opencode', default='opencode', help='OpenCode executable name or absolute path')
+    mcp = sub.add_parser('mcp', help='MCP server')
+    mcp_sub = mcp.add_subparsers(dest='mcp_command', required=True)
+    mcp_sub.add_parser('serve', help='Serve MCP over stdio')
     args = parser.parse_args()
+    if args.command == 'mcp':
+        from delegraft.mcp_server import serve
+        serve()
+        return
     if args.command == 'doctor':
         result = {name: inspect_client(name, executable) for name, executable in
                   (('codex', args.codex), ('opencode', args.opencode), ('git', 'git'))}

@@ -7,6 +7,7 @@ name = "delegraft"
 version = "0.1.0.dev0"
 description = "Agent-agnostic delegation and performance engineering"
 requires-python = ">=3.12"
+dependencies = ["mcp>=1.30,<2"]
 license = {text = "Apache-2.0"}
 
 [project.scripts]
