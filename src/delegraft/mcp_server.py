@@ -4,18 +4,22 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
-from delegraft.adapters.opencode import OpenCodeAdapter
+from delegraft.adapters.opencode import OpenCodeAdapter, OpenCodeConfig
 from delegraft.manager import TaskManager
 from delegraft.profiles import ExecutionProfile, require_execution
 
 manager: TaskManager | None = None
+server_settings = None
 
 
 @asynccontextmanager
 async def lifespan(_server):
     global manager
     state_dir = Path(os.environ.get('DELEGRAFT_STATE_DIR', str(Path.home() / '.local/state/delegraft')))
-    manager = TaskManager(state_dir, OpenCodeAdapter())
+    adapter = OpenCodeAdapter(OpenCodeConfig(executable=server_settings['executable'], timeout_seconds=server_settings['timeout'], standalone=True)) if server_settings else OpenCodeAdapter()
+    manager = TaskManager(state_dir, adapter, execution_allowed=True) if server_settings else TaskManager(state_dir, adapter)
+    if server_settings:
+        manager.execution_settings = server_settings
     try:
         yield {}
     finally:
@@ -29,7 +33,8 @@ mcp = FastMCP('Delegraft', lifespan=lifespan)
 @mcp.tool()
 def list_agents() -> dict:
     """List configured experimental agents and execution availability."""
-    return {'profile': ExecutionProfile.OBSERVE.value, 'agents': [{'id': 'opencode', 'transport': 'cli-jsonl', 'execution_enabled': False}]}
+    enabled = bool(manager and manager.execution_allowed)
+    return {'profile': 'trusted_local' if enabled else 'observe', 'agents': [{'id': 'opencode', 'transport': 'cli-jsonl', 'execution_enabled': enabled}]}
 
 
 @mcp.tool()
@@ -121,5 +126,7 @@ async def verify_task(task_id: str) -> dict:
     except (KeyError, ValueError):
         return {'error': 'invalid_state_or_task'}
 
-def serve():
+def serve(settings=None):
+    global server_settings
+    server_settings = settings
     mcp.run(transport='stdio')

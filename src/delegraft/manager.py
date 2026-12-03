@@ -1,5 +1,7 @@
 """Experimental task lifecycle. Production execution remains disabled pending isolation."""
 import asyncio
+import json
+import time
 import re
 import uuid
 from pathlib import Path
@@ -22,6 +24,9 @@ class TaskManager:
             columns = {row[1] for row in self.store.connection.execute('PRAGMA table_info(task_details)')}
             if 'session_id' not in columns:
                 self.store.connection.execute('ALTER TABLE task_details ADD COLUMN session_id TEXT')
+            for name, kind in (('model', 'TEXT'), ('usage', 'TEXT'), ('duration', 'REAL')):
+                if name not in columns:
+                    self.store.connection.execute(f'ALTER TABLE task_details ADD COLUMN {name} {kind}')
             self.store.recover()
         except BaseException:
             self.lock.close()
@@ -33,6 +38,8 @@ class TaskManager:
     def submit(self, repo: Path, root: Path, prompt: str, model: str) -> str:
         if not self.execution_allowed:
             raise PermissionError('Worker execution disabled: isolation is not verified')
+        if self.running:
+            raise ValueError('Only one task may run at a time')
         if not prompt or len(prompt) > 16000:
             raise ValueError('Invalid prompt size')
         task_id = uuid.uuid4().hex
@@ -42,10 +49,11 @@ class TaskManager:
         return task_id
 
     async def _run(self, task_id: str, repo: Path, root: Path, prompt: str, model: str):
+        started = time.monotonic()
         try:
             self.store.move(task_id, State.QUEUED, State.RUNNING)
             workspace = await asyncio.to_thread(create_workspace, repo, root)
-            self.store.connection.execute('INSERT INTO task_details(task_id,workspace,base) VALUES (?,?,?)', (task_id, str(workspace.path), workspace.base_commit))
+            self.store.connection.execute('INSERT INTO task_details(task_id,workspace,base,model) VALUES (?,?,?,?)', (task_id, str(workspace.path), workspace.base_commit, model))
             request = ExecutionRequest(task_id, uuid.uuid4().hex, prompt, workspace.path, model)
             async for event in self.adapter.run(request):
                 # Preserve only an allowlisted event type, not untrusted raw event content.
@@ -53,6 +61,22 @@ class TaskManager:
                 session_id = event.raw.get('sessionID')
                 if isinstance(session_id, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,128}', session_id):
                     self.store.connection.execute('UPDATE task_details SET session_id=? WHERE task_id=?', (session_id, task_id))
+                part = event.raw.get('part')
+                if kind == 'step_finish' and isinstance(part, dict):
+                    tokens = part.get('tokens')
+                    usage = {}
+                    if isinstance(tokens, dict):
+                        for key in ('input', 'output', 'reasoning'):
+                            value = tokens.get(key)
+                            if type(value) is int and value >= 0:
+                                usage[key] = value
+                        cache = tokens.get('cache')
+                        if isinstance(cache, dict):
+                            usage['cache'] = {key: cache[key] for key in ('read', 'write') if type(cache.get(key)) is int and cache[key] >= 0}
+                    cost = part.get('cost')
+                    if type(cost) in (int, float) and 0 <= cost < 1e12:
+                        usage['reported_cost'] = cost
+                    self.store.connection.execute('UPDATE task_details SET usage=? WHERE task_id=?', (json.dumps(usage), task_id))
                 safe = AgentEvent(kind, {'type': kind})
                 self.store.append(task_id, uuid.uuid4().hex, safe)
             self.store.move(task_id, State.RUNNING, State.VERIFICATION_PENDING)
@@ -69,14 +93,15 @@ class TaskManager:
             if current == State.RUNNING:
                 self.store.move(task_id, current, State.FAILED)
         finally:
+            self.store.connection.execute('UPDATE task_details SET duration=? WHERE task_id=?', (time.monotonic() - started, task_id))
             self.running.pop(task_id, None)
 
     def result(self, task_id: str) -> dict:
         state = self.store.state(task_id)
-        row = self.store.connection.execute('SELECT verification_exit, verification_timed_out, review, session_id FROM task_details WHERE task_id=?', (task_id,)).fetchone()
+        row = self.store.connection.execute('SELECT verification_exit, verification_timed_out, review, session_id, model, usage, duration FROM task_details WHERE task_id=?', (task_id,)).fetchone()
         return {'task_id': task_id, 'state': state.value, 'verification_exit': row[0] if row else None,
                 'verification_timed_out': bool(row[1]) if row and row[1] is not None else None,
-                'review': row[2] if row else None, 'session_id': row[3] if row else None}
+                'review': row[2] if row else None, 'session_id': row[3] if row else None, 'model': row[4] if row else None, 'provider_usage': json.loads(row[5]) if row and row[5] else None, 'duration_seconds': row[6] if row else None}
 
     def diff(self, task_id: str) -> tuple[bytes, list[str]]:
         row = self.store.connection.execute('SELECT workspace,base FROM task_details WHERE task_id=?', (task_id,)).fetchone()

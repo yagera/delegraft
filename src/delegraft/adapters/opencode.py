@@ -32,6 +32,7 @@ def parse_event(line: bytes, max_bytes: int = 1024 * 1024) -> AgentEvent:
 @dataclass(frozen=True)
 class OpenCodeConfig:
     executable: str = "opencode"
+    standalone: bool = False
     timeout_seconds: float = 300
     max_event_bytes: int = 1024 * 1024
     max_output_bytes: int = 8 * 1024 * 1024
@@ -73,12 +74,15 @@ class OpenCodeAdapter:
                 or request.prompt.startswith("-")
                 or (request.session_id is not None and (not request.session_id or request.session_id.startswith("-")))):
             raise AdapterError("Model and a non-option prompt are required")
-        args = [self.config.executable, "run", "--model", request.model, "--format", "json"]
+        args = [self.config.executable]
+        if self.config.standalone:
+            args.append("--standalone")
+        args += ["run", "--model", request.model, "--format", "json"]
         if request.session_id:
             args += ["--session", request.session_id]
         args.append(request.prompt)
         process = await asyncio.create_subprocess_exec(
-            *args, cwd=workspace, stdout=asyncio.subprocess.PIPE,
+            *args, cwd=workspace, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL, start_new_session=True,
             limit=self.config.max_event_bytes + 1,
         )

@@ -4,6 +4,7 @@ from enum import StrEnum
 
 class ExecutionProfile(StrEnum):
     OBSERVE = 'observe'
+    TRUSTED_LOCAL = 'trusted_local'
     NATIVE = 'native'
     EXPERIMENTAL = 'experimental'
     SANDBOXED = 'sandboxed'

@@ -13,6 +13,7 @@ class FakeAdapter:
     async def run(self, request):
         (request.workspace / 'file').write_text('changed')
         yield AgentEvent('text', {'type': 'text', 'text': 'secret-test-value', 'sessionID': 'session-test'})
+        yield AgentEvent('step_finish', {'type': 'step_finish', 'part': {'tokens': {'input': 42, 'cache': {'read': 5}}, 'cost': 0}})
 
 
 class ManagerTests(unittest.IsolatedAsyncioTestCase):
@@ -35,6 +36,8 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             await manager.running[task_id]
             self.assertEqual(manager.store.state(task_id), State.VERIFICATION_PENDING)
             self.assertEqual(manager.result(task_id)['session_id'], 'session-test')
+            self.assertEqual(manager.result(task_id)['provider_usage']['input'], 42)
+            self.assertEqual(manager.result(task_id)['provider_usage']['reported_cost'], 0)
             self.assertNotIn('secret-test-value', str(manager.store.events(task_id)))
             self.assertEqual((repo / 'file').read_text(), 'original')
             diff, files = manager.diff(task_id)
