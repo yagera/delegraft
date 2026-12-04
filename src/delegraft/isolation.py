@@ -37,7 +37,8 @@ def verify_offline(workspace: Path, verifier: Path, timeout: float = 30, *, stat
 
 
 def _run_offline(workspace: Path, argv: tuple[str, ...], timeout: float, *,
-                 state_dir: Path | None, verifier: Path | None = None) -> VerificationResult:
+                 state_dir: Path | None, verifier: Path | None = None,
+                 readonly_workspace: bool = False) -> VerificationResult:
     bwrap = shutil.which('bwrap')
     if bwrap is None:
         raise IsolationUnavailable('bubblewrap is unavailable')
@@ -55,7 +56,7 @@ def _run_offline(workspace: Path, argv: tuple[str, ...], timeout: float, *,
     for directory in ('/usr', '/lib', '/lib64'):
         if Path(directory).exists():
             mounts.extend(('--ro-bind', directory, directory))
-    workspace_mount = ('--bind' if verifier is None else '--ro-bind', str(workspace), '/workspace')
+    workspace_mount = ('--ro-bind' if verifier is not None or readonly_workspace else '--bind', str(workspace), '/workspace')
     verifier_mount = () if verifier is None else ('--dir', '/trusted', '--ro-bind', str(verifier), '/trusted/verifier.py')
     command = (bwrap, '--unshare-all', '--die-with-parent', '--new-session',
                *mounts, '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',

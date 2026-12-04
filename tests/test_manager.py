@@ -275,3 +275,30 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(task_id, manager.pending_approvals)
                 self.assertNotIn('synthetic-example-value', str(manager.store.events(task_id)))
             await manager.close()
+
+
+class BlackboxManagerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_blackbox_result_is_recorded_for_review(self):
+        from delegraft.isolation import IsolationUnavailable
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'program.py').write_text("print('correct')\n")
+            manager = TaskManager(root / 'state', FakeAdapter())
+            try:
+                manager.store.create('task')
+                manager.store.connection.execute('INSERT INTO task_details(task_id, workspace, base) VALUES (?, ?, ?)', ('task', str(root), 'none'))
+                manager.store.move('task', State.CREATED, State.QUEUED)
+                manager.store.move('task', State.QUEUED, State.RUNNING)
+                manager.store.move('task', State.RUNNING, State.VERIFICATION_PENDING)
+                with patch.object(manager, 'diff', return_value=(b'fixed patch', [])):
+                    try:
+                        result = await manager.verify_task('task', (), blackbox=('program.py', (((), b'correct\n'),)))
+                    except IsolationUnavailable as exc:
+                        self.skipTest(str(exc))
+                    self.assertEqual(result.exit_code, 0)
+                    self.assertEqual(manager.result('task')['state'], 'review_pending')
+                    manager.review('task', 'accept')
+                    self.assertEqual(manager.result('task')['review'], 'accept')
+            finally:
+                await manager.close()

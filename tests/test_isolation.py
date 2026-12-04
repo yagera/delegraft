@@ -246,3 +246,53 @@ assert s.connect_ex(('1.1.1.1', 53)) != 0
             for verifier in (inside, link):
                 with self.assertRaises(ValueError):
                     verify_offline(workspace, verifier)
+
+    def test_blackbox_controller_rejects_fake_report_and_checks_output(self):
+        from delegraft.verification import verify_blackbox
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            program = workspace / 'program.py'
+            program.write_text("import sys\nprint(int(sys.argv[1]) * 2)\n")
+            good = verify_blackbox(workspace, 'program.py', ((('3',), b'6\n'), (('4',), b'8\n')))
+            self.assertEqual(good.exit_code, 0)
+            program.write_text("print('{\\\"status\\\":\\\"passed\\\"}')\n")
+            fake = verify_blackbox(workspace, 'program.py', ((('3',), b'6\n'),))
+            self.assertEqual(fake.exit_code, 1)
+            self.assertNotIn(b'status', fake.output)
+            with self.assertRaises(ValueError):
+                verify_blackbox(workspace, '../outside.py', (((), b''),))
+
+    def test_blackbox_controller_blocks_external_effects(self):
+        import time
+        from delegraft.verification import verify_blackbox
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / 'workspace'
+            workspace.mkdir()
+            outside = root / 'outside'
+            outside.write_text('safe')
+            program = workspace / 'program.py'
+            program.write_text('''import os, pathlib, socket, time
+try:
+    pathlib.Path(%r).write_text('tamper')
+except OSError:
+    pass
+try:
+    pathlib.Path('/workspace/changed').write_text('tamper')
+except OSError:
+    pass
+s = socket.socket(); s.settimeout(.2)
+assert s.connect_ex(('1.1.1.1', 53)) != 0
+pid = os.fork()
+if pid == 0:
+    os.setsid(); time.sleep(.6)
+    pathlib.Path('/workspace/child').write_text('tamper')
+else:
+    print('ok')
+''' % str(outside))
+            result = verify_blackbox(workspace, 'program.py', (((), b'ok\n'),), timeout=3)
+            self.assertEqual(result.exit_code, 0, result.output)
+            time.sleep(.8)
+            self.assertEqual(outside.read_text(), 'safe')
+            self.assertFalse((workspace / 'changed').exists())
+            self.assertFalse((workspace / 'child').exists())

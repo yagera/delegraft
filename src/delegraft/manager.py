@@ -11,7 +11,7 @@ from delegraft.core import AgentEvent, ExecutionRequest, ProviderRateLimited, St
 from delegraft.ownership import OwnerLock
 from delegraft.storage import Store
 from delegraft.workspace import Workspace, changes, create_workspace, remove_workspace
-from delegraft.verification import verify
+from delegraft.verification import verify, verify_blackbox
 from delegraft.usage import record_step, summary
 from delegraft.security import require_no_known_secrets
 
@@ -180,7 +180,7 @@ class TaskManager:
         require_no_known_secrets(patch)
         return patch, files
 
-    async def verify_task(self, task_id: str, trusted_command: tuple[str, ...]):
+    async def verify_task(self, task_id: str, trusted_command: tuple[str, ...], *, blackbox=None):
         # Only the orchestrator supplies this argument; worker events are never commands.
         row = self.store.connection.execute('SELECT workspace FROM task_details WHERE task_id=?', (task_id,)).fetchone()
         if row is None:
@@ -188,7 +188,12 @@ class TaskManager:
         self.store.move(task_id, State.VERIFICATION_PENDING, State.VERIFYING)
         try:
             before = hashlib.sha256(self.diff(task_id)[0]).hexdigest()
-            verification = asyncio.create_task(asyncio.to_thread(verify, Path(row[0]), trusted_command))
+            if blackbox is None:
+                operation = asyncio.to_thread(verify, Path(row[0]), trusted_command)
+            else:
+                program, cases = blackbox
+                operation = asyncio.to_thread(verify_blackbox, Path(row[0]), program, cases)
+            verification = asyncio.create_task(operation)
             try:
                 outcome = await asyncio.shield(verification)
             except asyncio.CancelledError:
