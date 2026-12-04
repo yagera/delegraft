@@ -81,3 +81,42 @@ print(json.dumps(result))
             with patch('delegraft.isolation.CgroupLease.create', side_effect=CgroupUnavailable('unavailable')):
                 with self.assertRaises(IsolationUnavailable):
                     run_offline(Path(directory), ('/usr/bin/true',))
+
+    def test_launcher_enters_group_before_exec(self):
+        import subprocess
+        import sys
+        import delegraft._cgroup_exec as launcher
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            group = root / 'group'
+            group.mkdir()
+            (group / 'cgroup.procs').write_text('')
+            code = "import os,pathlib,sys; print(pathlib.Path(sys.argv[1]).read_text() == str(os.getpid()))"
+            result = subprocess.run([sys.executable, '-I', '-S', launcher.__file__, str(group),
+                                     sys.executable, '-I', '-S', '-c', code, str(group / 'cgroup.procs')],
+                                    check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5)
+            self.assertEqual(result.stdout.strip(), 'True')
+
+    def test_real_child_is_inside_lease_before_execution(self):
+        import subprocess
+        import sys
+        import delegraft._cgroup_exec as launcher
+        from delegraft.cgroups import CgroupLease
+        lease = CgroupLease.create()
+        try:
+            result = subprocess.run([sys.executable, '-I', '-S', launcher.__file__, str(lease.path),
+                                     '/usr/bin/python3', '-I', '-S', '-c',
+                                     "from pathlib import Path; print(Path('/proc/self/cgroup').read_text())"],
+                                    check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5)
+            self.assertIn(lease.path.name, result.stdout)
+        finally:
+            lease.close()
+
+    def test_refuses_untrusted_bubblewrap_executable(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / 'bwrap'
+            fake.write_text('fake')
+            with patch('delegraft.isolation.shutil.which', return_value=str(fake)):
+                with self.assertRaises(IsolationUnavailable):
+                    run_offline(Path(directory), ('/usr/bin/true',))

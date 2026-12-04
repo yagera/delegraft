@@ -1,6 +1,5 @@
 """Experimental Linux-only, offline execution. Not an authenticated agent backend."""
 import shutil
-import sys
 from pathlib import Path
 
 from delegraft.verification import VerificationResult, verify
@@ -21,6 +20,10 @@ def run_offline(workspace: Path, argv: tuple[str, ...], timeout: float = 30) -> 
     bwrap = shutil.which('bwrap')
     if bwrap is None:
         raise IsolationUnavailable('bubblewrap is unavailable')
+    resolved_bwrap = Path(bwrap).resolve(strict=True)
+    if Path('/usr') not in resolved_bwrap.parents:
+        raise IsolationUnavailable('bubblewrap must resolve under /usr')
+    bwrap = str(resolved_bwrap)
     workspace = workspace.resolve(strict=True)
     if not workspace.is_dir() or not argv or not Path(argv[0]).is_absolute():
         raise ValueError('Existing workspace and absolute executable are required')
@@ -42,6 +45,6 @@ def run_offline(workspace: Path, argv: tuple[str, ...], timeout: float = 30) -> 
         raise IsolationUnavailable('An owned cgroup v2 lease is required') from exc
     try:
         launcher = Path(__file__).with_name('_cgroup_exec.py')
-        return verify(workspace, (sys.executable, str(launcher), str(lease.path), *command), timeout=timeout)
+        return verify(workspace, ('/usr/bin/python3', '-I', '-S', str(launcher), str(lease.path), *command), timeout=timeout)
     finally:
         lease.close()
