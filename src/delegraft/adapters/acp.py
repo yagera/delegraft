@@ -129,3 +129,95 @@ class AcpTransport:
             if not future.done():
                 future.set_exception(AcpError('ACP transport closed'))
         self.pending.clear()
+
+
+class AcpAdapter:
+    """Experimental ACP adapter. Not enabled by the production MCP launcher."""
+    def __init__(self, executable: str = 'opencode', timeout: float = 300, *, environment=None):
+        if timeout <= 0:
+            raise ValueError('Timeout must be positive')
+        self.executable = executable
+        self.timeout = timeout
+        self.environment = environment
+        self.clients = {}
+
+    def capabilities(self):
+        from delegraft.core import Capabilities
+        return Capabilities(streaming=True, continuation=True, cancellation=True)
+
+    async def respond_permission(self, task_id: str, request_id, option_id: str):
+        client = self.clients.get(task_id)
+        if client is None:
+            raise AcpError('Task has no active ACP session')
+        await client.respond_permission(request_id, option_id)
+
+    async def run(self, request):
+        from delegraft.core import AgentEvent
+        if request.task_id in self.clients:
+            raise AcpError('Task already has an active ACP client')
+        client = await AcpTransport.start(self.executable, request.workspace, env=self.environment)
+        self.clients[request.task_id] = client
+        session_id = None
+        prompt = None
+        waiters = set()
+        try:
+            async with asyncio.timeout(self.timeout):
+                await client.initialize()
+                if request.session_id:
+                    await client.load_session(request.workspace, request.session_id)
+                    session_id = request.session_id
+                else:
+                    created = await client.new_session(request.workspace)
+                    session_id = created.get('sessionId') if isinstance(created, dict) else None
+                if not isinstance(session_id, str) or not session_id:
+                    raise AcpError('ACP session ID missing')
+                yield AgentEvent('session', {'sessionID': session_id})
+                await client.request('session/set_config_option', {'sessionId': session_id, 'configId': 'model', 'value': request.model})
+                prompt = asyncio.create_task(client.request('session/prompt', {'sessionId': session_id,
+                    'prompt': [{'type': 'text', 'text': request.prompt}]}, timeout=self.timeout))
+                update = asyncio.create_task(client.updates.get())
+                permission = asyncio.create_task(client.permissions.get())
+                waiters.update((update, permission))
+                while True:
+                    done, _ = await asyncio.wait((prompt, update, permission), return_when=asyncio.FIRST_COMPLETED)
+                    if permission in done:
+                        item = permission.result()
+                        params = item['params']
+                        yield AgentEvent('permission_request', {'request_id': item['request_id'],
+                            'options': params.get('options', []), 'toolCall': params.get('toolCall', {})})
+                        waiters.discard(permission)
+                        permission = asyncio.create_task(client.permissions.get())
+                        waiters.add(permission)
+                    if update in done:
+                        item = update.result()
+                        detail = item.get('update', {})
+                        kind = detail.get('sessionUpdate') if isinstance(detail, dict) else None
+                        yield AgentEvent('acp_update', {'update_type': kind if isinstance(kind, str) else 'unknown'})
+                        waiters.discard(update)
+                        update = asyncio.create_task(client.updates.get())
+                        waiters.add(update)
+                    if prompt in done:
+                        result = prompt.result()
+                        if not isinstance(result, dict) or result.get('stopReason') != 'end_turn':
+                            raise AcpError('ACP prompt did not finish normally')
+                        break
+        except (asyncio.CancelledError, TimeoutError):
+            if session_id:
+                try:
+                    await asyncio.wait_for(client.cancel_session(session_id), 2)
+                    if prompt is not None and not prompt.done():
+                        try:
+                            await asyncio.wait_for(asyncio.shield(prompt), 2)
+                        except (AcpError, TimeoutError):
+                            pass
+                except (AcpError, OSError, TimeoutError):
+                    pass
+            raise
+        finally:
+            if prompt is not None and not prompt.done():
+                prompt.cancel()
+            for waiter in waiters:
+                waiter.cancel()
+            await asyncio.gather(*waiters, *( [prompt] if prompt is not None else []), return_exceptions=True)
+            self.clients.pop(request.task_id, None)
+            await client.close()

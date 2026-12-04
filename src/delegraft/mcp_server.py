@@ -169,6 +169,29 @@ async def retry_rate_limited_task(task_id: str, instruction: str) -> dict:
     except ValueError as exc:
         return {'error': 'cannot_retry', 'message': str(exc)}
 
+
+@mcp.tool()
+async def get_pending_approval(task_id: str) -> dict:
+    """View an in-memory approval request; requests are not auto-approved."""
+    if manager is None:
+        return {'error': 'unavailable'}
+    try:
+        return manager.approval(task_id)
+    except (ValueError, KeyError):
+        return {'error': 'no_pending_approval'}
+
+
+@mcp.tool()
+async def respond_approval(task_id: str, request_id: str | int, option_id: str) -> dict:
+    """Respond explicitly with a displayed allow-once or reject-once option."""
+    if manager is None:
+        return {'error': 'unavailable'}
+    try:
+        await manager.resolve_approval(task_id, request_id, option_id)
+        return {'task_id': task_id, 'state': 'running'}
+    except (ValueError, KeyError):
+        return {'error': 'approval_refused'}
+
 def serve(settings=None):
     global server_settings
     server_settings = settings

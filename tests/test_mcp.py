@@ -96,3 +96,65 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(json.loads(stdout)['state'], 'cancelled')
                     status = await session.call_tool('get_task_status', {'task_id': task_id})
                     self.assertIn('cancelled', json.dumps(status.model_dump()))
+
+    async def test_acp_permission_requires_explicit_mcp_response(self):
+        import asyncio
+        import subprocess
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / 'repo'
+            repo.mkdir()
+            def git(*args):
+                subprocess.run(['git', '-C', str(repo), *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            git('init', '-q')
+            (repo / 'answer.py').write_text('fixture')
+            git('add', 'answer.py')
+            git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'initial')
+            peer = root / 'peer'
+            peer.write_text('''#!/usr/bin/python3
+import json,sys
+prompt_id=None
+for line in sys.stdin:
+ m=json.loads(line); method=m.get('method'); i=m.get('id')
+ if method=='initialize':
+  print(json.dumps({'jsonrpc':'2.0','id':i,'result':{'protocolVersion':1}}),flush=True)
+ elif method=='session/new':
+  print(json.dumps({'jsonrpc':'2.0','id':i,'result':{'sessionId':'ses_fixture'}}),flush=True)
+ elif method=='session/set_config_option':
+  print(json.dumps({'jsonrpc':'2.0','id':i,'result':{}}),flush=True)
+ elif method=='session/prompt':
+  prompt_id=i
+  print(json.dumps({'jsonrpc':'2.0','id':42,'method':'session/request_permission','params':{'toolCall':{'title':'Read fixture'},'options':[{'optionId':'reject','kind':'reject_once'}]}}),flush=True)
+ elif i==42:
+  print(json.dumps({'jsonrpc':'2.0','id':prompt_id,'result':{'stopReason':'end_turn'}}),flush=True)
+''')
+            peer.chmod(0o755)
+            env = dict(os.environ, DELEGRAFT_STATE_DIR=str(root / 'state'), TEST_REPO=str(repo), TEST_WORKTREES=directory, TEST_ACP_PEER=str(peer))
+            params = StdioServerParameters(command=sys.executable, args=[str(Path(__file__).with_name('mcp_fixture_server.py'))], env=env)
+            async with stdio_client(params) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    async def call(name, args):
+                        result = await session.call_tool(name, args)
+                        self.assertFalse(result.isError, result)
+                        return result.structuredContent or json.loads(result.content[0].text)
+                    task_id = (await call('delegate_task', {'prompt': 'fixture'}))['task_id']
+                    for _ in range(200):
+                        state = (await call('get_task_status', {'task_id': task_id}))['state']
+                        if state == 'waiting_for_approval':
+                            break
+                        await asyncio.sleep(.01)
+                    self.assertEqual(state, 'waiting_for_approval')
+                    request = await call('get_pending_approval', {'task_id': task_id})
+                    self.assertEqual(request['request_id'], 42)
+                    wrong = await call('respond_approval', {'task_id': task_id, 'request_id': 41, 'option_id': 'reject'})
+                    self.assertEqual(wrong['error'], 'approval_refused')
+                    response = await call('respond_approval', {'task_id': task_id, 'request_id': 42, 'option_id': 'reject'})
+                    self.assertEqual(response['state'], 'running')
+                    for _ in range(200):
+                        state = (await call('get_task_status', {'task_id': task_id}))['state']
+                        if state == 'verification_pending':
+                            break
+                        await asyncio.sleep(.01)
+                    self.assertEqual(state, 'verification_pending')

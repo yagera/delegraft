@@ -235,3 +235,43 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(recovered.store.state('interrupted-task'), State.INTERRUPTED)
             self.assertEqual(recovered.running, {})
             await recovered.close()
+
+    async def test_cancel_while_waiting_for_approval(self):
+        from unittest.mock import patch
+        from delegraft.workspace import Workspace
+        class WaitingAdapter:
+            async def run(self, request):
+                yield AgentEvent('permission_request', {'request_id': 7, 'options': [{'optionId': 'reject', 'kind': 'reject_once'}]})
+                await asyncio.Event().wait()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manager = TaskManager(root / 'state', WaitingAdapter(), execution_allowed=True)
+            with patch('delegraft.manager.create_workspace', return_value=Workspace(root, 'base')):
+                task_id = manager.submit(root, root, 'fixture', 'model')
+                for _ in range(100):
+                    if manager.store.state(task_id) == State.WAITING_FOR_APPROVAL:
+                        break
+                    await asyncio.sleep(.01)
+                self.assertEqual(manager.store.state(task_id), State.WAITING_FOR_APPROVAL)
+                await manager.cancel(task_id)
+                self.assertEqual(manager.store.state(task_id), State.CANCELLED)
+                self.assertNotIn(task_id, manager.pending_approvals)
+            await manager.close()
+
+    async def test_sensitive_approval_is_not_persisted_or_exposed(self):
+        from unittest.mock import patch
+        from delegraft.workspace import Workspace
+        class SensitiveAdapter:
+            async def run(self, request):
+                yield AgentEvent('permission_request', {'request_id': 9, 'toolCall': {'api_key': 'synthetic-example-value'},
+                    'options': [{'optionId': 'once', 'kind': 'allow_once'}]})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manager = TaskManager(root / 'state', SensitiveAdapter(), execution_allowed=True)
+            with patch('delegraft.manager.create_workspace', return_value=Workspace(root, 'base')):
+                task_id = manager.submit(root, root, 'fixture', 'model')
+                await manager.running[task_id]
+                self.assertEqual(manager.store.state(task_id), State.FAILED)
+                self.assertNotIn(task_id, manager.pending_approvals)
+                self.assertNotIn('synthetic-example-value', str(manager.store.events(task_id)))
+            await manager.close()

@@ -20,7 +20,11 @@ OriginalManager = server.TaskManager
 
 class TestManager(OriginalManager):
     def __init__(self, state_dir, _adapter):
-        super().__init__(state_dir, FakeAdapter(), execution_allowed=True)
+        adapter = FakeAdapter()
+        if os.environ.get('TEST_ACP_PEER'):
+            from delegraft.adapters.acp import AcpAdapter
+            adapter = AcpAdapter(os.environ['TEST_ACP_PEER'], timeout=10)
+        super().__init__(state_dir, adapter, execution_allowed=True)
         self.execution_settings = {'repo': Path(os.environ['TEST_REPO']),
             'root': Path(os.environ['TEST_WORKTREES']), 'model': 'fixture',
             'verification': (sys.executable, '-B', '-c', 'import answer; assert answer.answer() == 42')}

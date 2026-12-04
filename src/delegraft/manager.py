@@ -39,6 +39,7 @@ class TaskManager:
         self.adapter = adapter
         self.execution_allowed = execution_allowed
         self.running: dict[str, asyncio.Task] = {}
+        self.pending_approvals: dict[str, dict] = {}
 
     def submit(self, repo: Path, root: Path, prompt: str, model: str) -> str:
         if not self.execution_allowed:
@@ -78,7 +79,16 @@ class TaskManager:
             request = ExecutionRequest(task_id, attempt_id, prompt, workspace.path, model, session_id)
             async for event in self.adapter.run(request):
                 # Preserve only an allowlisted event type, not untrusted raw event content.
-                kind = event.kind if event.kind in {'step_start', 'step_finish', 'text', 'tool_use'} else 'other'
+                kind = event.kind if event.kind in {'step_start', 'step_finish', 'text', 'tool_use', 'permission_request'} else 'other'
+                if kind == 'permission_request':
+                    if task_id in self.pending_approvals:
+                        raise ValueError('Concurrent approvals are unsupported')
+                    encoded = json.dumps(event.raw, ensure_ascii=True).encode()
+                    if len(encoded) > 32768:
+                        raise ValueError('Approval request exceeds size limit')
+                    require_no_known_secrets(encoded)
+                    self.pending_approvals[task_id] = event.raw
+                    self.store.move(task_id, State.RUNNING, State.WAITING_FOR_APPROVAL)
                 session_id = event.raw.get('sessionID')
                 if isinstance(session_id, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,128}', session_id):
                     self.store.connection.execute('UPDATE task_details SET session_id=? WHERE task_id=?', (session_id, task_id))
@@ -101,28 +111,59 @@ class TaskManager:
                     self.store.connection.execute('UPDATE task_details SET usage=? WHERE task_id=?', (json.dumps(usage), task_id))
                 safe = AgentEvent(kind, {'type': kind})
                 self.store.append(task_id, uuid.uuid4().hex, safe)
+            if self.store.state(task_id) != State.RUNNING:
+                raise ValueError('Worker completed while approval was pending')
             self.store.move(task_id, State.RUNNING, State.VERIFICATION_PENDING)
         except asyncio.CancelledError:
             current = self.store.state(task_id)
-            if current in {State.QUEUED, State.RUNNING}:
+            if current in {State.QUEUED, State.RUNNING, State.WAITING_FOR_APPROVAL}:
                 self.store.move(task_id, current, State.CANCELLED)
             raise
         except ProviderRateLimited:
             self.store.connection.execute('UPDATE task_details SET failure_kind=? WHERE task_id=?', ('rate_limited', task_id))
-            if self.store.state(task_id) == State.RUNNING:
-                self.store.move(task_id, State.RUNNING, State.FAILED)
+            current = self.store.state(task_id)
+            if current in {State.RUNNING, State.WAITING_FOR_APPROVAL}:
+                self.store.move(task_id, current, State.FAILED)
         except TimeoutError:
-            if self.store.state(task_id) == State.RUNNING:
-                self.store.move(task_id, State.RUNNING, State.TIMED_OUT)
+            current = self.store.state(task_id)
+            if current in {State.RUNNING, State.WAITING_FOR_APPROVAL}:
+                self.store.move(task_id, current, State.TIMED_OUT)
         except Exception:
             current = self.store.state(task_id)
-            if current == State.RUNNING:
+            if current in {State.RUNNING, State.WAITING_FOR_APPROVAL}:
                 self.store.move(task_id, current, State.FAILED)
         finally:
             duration = time.monotonic() - started
             self.store.connection.execute('UPDATE attempts SET duration=? WHERE id=?', (duration, attempt_id))
             self.store.connection.execute('UPDATE task_details SET duration=? WHERE task_id=?', (duration, task_id))
             self.running.pop(task_id, None)
+            self.pending_approvals.pop(task_id, None)
+
+    def approval(self, task_id: str) -> dict:
+        if self.store.state(task_id) != State.WAITING_FOR_APPROVAL or task_id not in self.pending_approvals:
+            raise ValueError('No pending approval')
+        return self.pending_approvals[task_id]
+
+    async def resolve_approval(self, task_id: str, request_id: str | int, option_id: str):
+        approval = self.approval(task_id)
+        expected = approval.get('request_id')
+        if type(request_id) is not type(expected) or request_id != expected:
+            raise ValueError('Approval request no longer matches')
+        options = approval.get('options')
+        if not isinstance(options, list) or not any(isinstance(item, dict) and item.get('optionId') == option_id and item.get('kind') in ('allow_once', 'reject_once') for item in options):
+            raise ValueError('Only a displayed allow-once or reject-once option can be selected')
+        responder = getattr(self.adapter, 'respond_permission', None)
+        if responder is None:
+            raise ValueError('Adapter does not support approval responses')
+        self.pending_approvals.pop(task_id, None)
+        self.store.move(task_id, State.WAITING_FOR_APPROVAL, State.RUNNING)
+        try:
+            await responder(task_id, approval['request_id'], option_id)
+        except BaseException:
+            if self.store.state(task_id) == State.RUNNING:
+                self.pending_approvals[task_id] = approval
+                self.store.move(task_id, State.RUNNING, State.WAITING_FOR_APPROVAL)
+            raise
 
     def result(self, task_id: str) -> dict:
         state = self.store.state(task_id)
