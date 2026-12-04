@@ -9,8 +9,9 @@ from pathlib import Path
 from delegraft.core import AgentEvent, ExecutionRequest, State
 from delegraft.ownership import OwnerLock
 from delegraft.storage import Store
-from delegraft.workspace import Workspace, changes, create_workspace
+from delegraft.workspace import Workspace, changes, create_workspace, remove_workspace
 from delegraft.verification import verify
+from delegraft.usage import record_step, summary
 
 
 class TaskManager:
@@ -24,9 +25,11 @@ class TaskManager:
             columns = {row[1] for row in self.store.connection.execute('PRAGMA table_info(task_details)')}
             if 'session_id' not in columns:
                 self.store.connection.execute('ALTER TABLE task_details ADD COLUMN session_id TEXT')
-            for name, kind in (('model', 'TEXT'), ('usage', 'TEXT'), ('duration', 'REAL')):
+            for name, kind in (('model', 'TEXT'), ('usage', 'TEXT'), ('duration', 'REAL'), ('repair_rounds', 'INTEGER NOT NULL DEFAULT 0'), ('verification_duration', 'REAL')):
                 if name not in columns:
                     self.store.connection.execute(f'ALTER TABLE task_details ADD COLUMN {name} {kind}')
+            self.store.connection.execute('CREATE TABLE IF NOT EXISTS usage_steps (task_id TEXT NOT NULL, attempt_id TEXT NOT NULL, event_key TEXT NOT NULL, identified INTEGER NOT NULL, usage TEXT NOT NULL, UNIQUE(task_id, event_key))')
+            self.store.connection.execute('CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, duration REAL)')
             self.store.recover()
         except BaseException:
             self.lock.close()
@@ -48,21 +51,28 @@ class TaskManager:
         self.running[task_id] = asyncio.create_task(self._run(task_id, repo, root, prompt, model))
         return task_id
 
-    async def _run(self, task_id: str, repo: Path, root: Path, prompt: str, model: str):
+    async def _run(self, task_id: str, repo: Path, root: Path, prompt: str, model: str,
+                   existing_workspace: Workspace | None = None, session_id: str | None = None):
         started = time.monotonic()
+        attempt_id = uuid.uuid4().hex
+        self.store.connection.execute('INSERT INTO attempts(id,task_id) VALUES (?,?)', (attempt_id, task_id))
         try:
             self.store.move(task_id, State.QUEUED, State.RUNNING)
-            workspace = await asyncio.to_thread(create_workspace, repo, root)
-            self.store.connection.execute('INSERT INTO task_details(task_id,workspace,base,model) VALUES (?,?,?,?)', (task_id, str(workspace.path), workspace.base_commit, model))
-            request = ExecutionRequest(task_id, uuid.uuid4().hex, prompt, workspace.path, model)
+            if existing_workspace is None:
+                workspace = await asyncio.to_thread(create_workspace, repo, root)
+                self.store.connection.execute('INSERT INTO task_details(task_id,workspace,base,model) VALUES (?,?,?,?)', (task_id, str(workspace.path), workspace.base_commit, model))
+            else:
+                workspace = existing_workspace
+            request = ExecutionRequest(task_id, attempt_id, prompt, workspace.path, model, session_id)
             async for event in self.adapter.run(request):
                 # Preserve only an allowlisted event type, not untrusted raw event content.
-                kind = event.kind if event.kind in {'step_start', 'step_finish', 'text'} else 'other'
+                kind = event.kind if event.kind in {'step_start', 'step_finish', 'text', 'tool_use'} else 'other'
                 session_id = event.raw.get('sessionID')
                 if isinstance(session_id, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,128}', session_id):
                     self.store.connection.execute('UPDATE task_details SET session_id=? WHERE task_id=?', (session_id, task_id))
                 part = event.raw.get('part')
                 if kind == 'step_finish' and isinstance(part, dict):
+                    record_step(self.store.connection, task_id, attempt_id, part)
                     tokens = part.get('tokens')
                     usage = {}
                     if isinstance(tokens, dict):
@@ -93,15 +103,17 @@ class TaskManager:
             if current == State.RUNNING:
                 self.store.move(task_id, current, State.FAILED)
         finally:
-            self.store.connection.execute('UPDATE task_details SET duration=? WHERE task_id=?', (time.monotonic() - started, task_id))
+            duration = time.monotonic() - started
+            self.store.connection.execute('UPDATE attempts SET duration=? WHERE id=?', (duration, attempt_id))
+            self.store.connection.execute('UPDATE task_details SET duration=? WHERE task_id=?', (duration, task_id))
             self.running.pop(task_id, None)
 
     def result(self, task_id: str) -> dict:
         state = self.store.state(task_id)
-        row = self.store.connection.execute('SELECT verification_exit, verification_timed_out, review, session_id, model, usage, duration FROM task_details WHERE task_id=?', (task_id,)).fetchone()
+        row = self.store.connection.execute('SELECT verification_exit, verification_timed_out, review, session_id, model, usage, duration, verification_duration FROM task_details WHERE task_id=?', (task_id,)).fetchone()
         return {'task_id': task_id, 'state': state.value, 'verification_exit': row[0] if row else None,
                 'verification_timed_out': bool(row[1]) if row and row[1] is not None else None,
-                'review': row[2] if row else None, 'session_id': row[3] if row else None, 'model': row[4] if row else None, 'provider_usage': json.loads(row[5]) if row and row[5] else None, 'duration_seconds': row[6] if row else None}
+                'review': row[2] if row else None, 'session_id': row[3] if row else None, 'model': row[4] if row else None, 'provider_usage': json.loads(row[5]) if row and row[5] else None, 'duration_seconds': row[6] if row else None, 'verification_duration_seconds': row[7] if row else None, 'attempt_count': self.store.connection.execute('SELECT count(*) FROM attempts WHERE task_id=?', (task_id,)).fetchone()[0] or None, 'usage_observation': summary(self.store.connection, task_id), 'observed_tool_events': self.store.connection.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='tool_use'", (task_id,)).fetchone()[0] or None, 'total_attempt_duration_seconds': self.store.connection.execute('SELECT CASE WHEN count(*)=count(duration) THEN sum(duration) ELSE NULL END FROM attempts WHERE task_id=?', (task_id,)).fetchone()[0]}
 
     def diff(self, task_id: str) -> tuple[bytes, list[str]]:
         row = self.store.connection.execute('SELECT workspace,base FROM task_details WHERE task_id=?', (task_id,)).fetchone()
@@ -117,7 +129,7 @@ class TaskManager:
         self.store.move(task_id, State.VERIFICATION_PENDING, State.VERIFYING)
         try:
             outcome = await asyncio.to_thread(verify, Path(row[0]), trusted_command)
-            self.store.connection.execute('UPDATE task_details SET verification_exit=?, verification_timed_out=? WHERE task_id=?', (outcome.exit_code, int(outcome.timed_out), task_id))
+            self.store.connection.execute('UPDATE task_details SET verification_exit=?, verification_timed_out=?, verification_duration=? WHERE task_id=?', (outcome.exit_code, int(outcome.timed_out), outcome.duration_seconds, task_id))
             self.store.move(task_id, State.VERIFYING, State.REVIEW_PENDING)
             return outcome
         except BaseException:
@@ -140,6 +152,45 @@ class TaskManager:
         except BaseException:
             self.store.connection.execute('ROLLBACK')
             raise
+
+    def continue_task(self, task_id: str, feedback: str, max_rounds: int = 3):
+        if not self.execution_allowed:
+            raise PermissionError('Execution is disabled')
+        if self.running:
+            raise ValueError('Only one task may run at a time')
+        if not feedback or len(feedback) > 16000:
+            raise ValueError('Invalid feedback')
+        if not self.adapter.capabilities().continuation:
+            raise ValueError('Adapter does not support session continuation')
+        row = self.store.connection.execute(
+            'SELECT workspace,base,model,session_id,repair_rounds FROM task_details WHERE task_id=?',
+            (task_id,)).fetchone()
+        if row is None or not row[3]:
+            raise ValueError('No resumable worker session')
+        if row[4] >= max_rounds:
+            raise ValueError('Repair round limit reached')
+        workspace = Workspace(Path(row[0]), row[1])
+        if not workspace.path.is_dir():
+            raise ValueError('Workspace is unavailable')
+        self.store.connection.execute('BEGIN IMMEDIATE')
+        try:
+            self.store.move(task_id, State.CHANGES_REQUESTED, State.QUEUED)
+            self.store.connection.execute(
+                'UPDATE task_details SET repair_rounds=repair_rounds+1, verification_exit=NULL, verification_timed_out=NULL, verification_duration=NULL, review=NULL WHERE task_id=?', (task_id,))
+            self.store.connection.execute('COMMIT')
+        except BaseException:
+            self.store.connection.execute('ROLLBACK')
+            raise
+        self.running[task_id] = asyncio.create_task(
+            self._run(task_id, workspace.path, workspace.path, feedback, row[2], workspace, row[3]))
+
+    def cleanup(self, task_id: str, repo: Path, root: Path):
+        if self.store.state(task_id) not in {State.ACCEPTED, State.REJECTED, State.FAILED, State.CANCELLED, State.TIMED_OUT}:
+            raise ValueError('Task is not terminal')
+        row = self.store.connection.execute('SELECT workspace,base FROM task_details WHERE task_id=?', (task_id,)).fetchone()
+        if row is None:
+            raise ValueError('No workspace')
+        remove_workspace(repo, root, Workspace(Path(row[0]), row[1]))
 
     async def cancel(self, task_id: str):
         task = self.running.get(task_id)

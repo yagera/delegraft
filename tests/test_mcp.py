@@ -63,4 +63,6 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                     review = await call('review_task', {'task_id': task_id, 'decision': 'accept'})
                     self.assertEqual(review['state'], 'accepted')
                     self.assertEqual(review['session_id'], 'fixture-session')
+                    cleanup = await call('cleanup_task', {'task_id': task_id})
+                    self.assertEqual(cleanup['error'], 'cleanup_refused')
             self.assertIn('return 0', (repo / 'answer.py').read_text())

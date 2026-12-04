@@ -71,6 +71,45 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(manager.result('failed')['review'], 'reject')
             await manager.close()
 
+    async def test_repair_reuses_session_and_limits_rounds(self):
+        import sys
+        from delegraft.core import Capabilities
+        class RepairAdapter(FakeAdapter):
+            def capabilities(self):
+                return Capabilities(continuation=True)
+            async def run(self, request):
+                self.last_session = request.session_id
+                async for event in super().run(request):
+                    yield event
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / 'repo'
+            repo.mkdir()
+            def git(*args):
+                subprocess.run(['git', '-C', str(repo), *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            git('init', '-q')
+            (repo / 'file').write_text('original')
+            git('add', 'file')
+            git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'initial')
+            adapter = RepairAdapter()
+            manager = TaskManager(root / 'state', adapter, execution_allowed=True)
+            task_id = manager.submit(repo, root, 'fix', 'model')
+            await manager.running[task_id]
+            for round_number in range(3):
+                await manager.verify_task(task_id, (sys.executable, '-c', 'pass'))
+                manager.review(task_id, 'request_changes')
+                manager.continue_task(task_id, 'Please fix')
+                with self.assertRaises(ValueError):
+                    manager.continue_task(task_id, 'duplicate')
+                await manager.running[task_id]
+                self.assertEqual(adapter.last_session, 'session-test')
+                self.assertIsNone(manager.result(task_id)['verification_exit'])
+            await manager.verify_task(task_id, (sys.executable, '-c', 'pass'))
+            manager.review(task_id, 'request_changes')
+            with self.assertRaisesRegex(ValueError, 'limit'):
+                manager.continue_task(task_id, 'one too many')
+            await manager.close()
+
     async def test_execution_disabled(self):
         with tempfile.TemporaryDirectory() as directory:
             manager = TaskManager(Path(directory), FakeAdapter())

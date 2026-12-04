@@ -7,6 +7,7 @@ from mcp.server.fastmcp import FastMCP
 from delegraft.adapters.opencode import OpenCodeAdapter, OpenCodeConfig
 from delegraft.manager import TaskManager
 from delegraft.profiles import ExecutionProfile, require_execution
+from delegraft.workspace import WorkspaceError
 
 manager: TaskManager | None = None
 server_settings = None
@@ -125,6 +126,31 @@ async def verify_task(task_id: str) -> dict:
         return manager.result(task_id)
     except (KeyError, ValueError):
         return {'error': 'invalid_state_or_task'}
+
+
+@mcp.tool()
+async def continue_task(task_id: str, feedback: str) -> dict:
+    """Resume a worker session after changes were requested; at most three rounds."""
+    if manager is None:
+        return {'error': 'unavailable'}
+    try:
+        manager.continue_task(task_id, feedback)
+        return {'task_id': task_id, 'state': 'queued'}
+    except (ValueError, PermissionError) as exc:
+        return {'error': 'cannot_continue', 'message': str(exc)}
+
+
+@mcp.tool()
+async def cleanup_task(task_id: str) -> dict:
+    """Remove a terminal task's registered worktree only if completely clean."""
+    if manager is None or not getattr(manager, 'execution_settings', None):
+        return {'error': 'unavailable'}
+    try:
+        settings = manager.execution_settings
+        manager.cleanup(task_id, settings['repo'], settings['root'])
+        return {'task_id': task_id, 'cleaned': True}
+    except (ValueError, KeyError, WorkspaceError):
+        return {'error': 'cleanup_refused'}
 
 def serve(settings=None):
     global server_settings

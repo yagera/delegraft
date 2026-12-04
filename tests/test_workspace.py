@@ -36,3 +36,25 @@ class WorkspaceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(WorkspaceError):
                 create_workspace(Path(directory), Path(directory).parent)
+
+    def test_cleanup_refuses_changes_and_removes_only_clean_worktree(self):
+        from delegraft.workspace import remove_workspace
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / 'repo'
+            repo.mkdir()
+            git(repo, 'init', '-q')
+            (repo / 'file').write_text('before')
+            git(repo, 'add', 'file')
+            git(repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'initial')
+            workspace = create_workspace(repo, root)
+            (workspace.path / 'file').write_text('changed')
+            with self.assertRaises(WorkspaceError):
+                remove_workspace(repo, root, workspace)
+            self.assertTrue(workspace.path.exists())
+            (workspace.path / 'file').write_text('before')
+            with self.assertRaises(WorkspaceError):
+                remove_workspace(repo, repo, workspace)
+            remove_workspace(repo, root, workspace)
+            self.assertFalse(workspace.path.exists())
+            self.assertEqual((repo / 'file').read_text(), 'before')
