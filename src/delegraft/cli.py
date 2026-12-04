@@ -39,7 +39,102 @@ def main() -> None:
     serve_parser.add_argument('--opencode', default='opencode')
     serve_parser.add_argument('--model', default='opencode/deepseek-v4.1-flash-free')
     serve_parser.add_argument('--timeout', type=int, default=300)
+    agents = sub.add_parser('agents', help='Inspect available agent clients')
+    agent_sub = agents.add_subparsers(dest='agents_command', required=True)
+    agents_list = agent_sub.add_parser('list')
+    agents_list.add_argument('--json', action='store_true')
+    agents_list.add_argument('--opencode', default='opencode')
+    metrics = sub.add_parser('metrics', help='Show observed task usage')
+    metrics.add_argument('task_id')
+    metrics.add_argument('--state-dir', required=True)
+    task = sub.add_parser('task', help='Inspect or apply task changes')
+    task_sub = task.add_subparsers(dest='task_command', required=True)
+    list_parser = task_sub.add_parser('list')
+    list_parser.add_argument('--state-dir', required=True)
+    for name in ('status', 'diff'):
+        view = task_sub.add_parser(name)
+        view.add_argument('task_id')
+        view.add_argument('--state-dir', required=True)
+    apply_parser = task_sub.add_parser('apply', help='Preview or apply an accepted patch')
+    apply_parser.add_argument('task_id')
+    apply_parser.add_argument('--state-dir', required=True)
+    apply_parser.add_argument('--project', required=True)
+    apply_parser.add_argument('--confirm', help='SHA-256 of the reviewed patch; omit to preview')
+    apply_parser.add_argument('--reverse', action='store_true', help='Reverse the exact accepted patch; requires --confirm')
     args = parser.parse_args()
+    if args.command == 'agents':
+        result = {'id': 'opencode', **inspect_client('opencode', args.opencode)}
+        print(json.dumps(result) if args.json else f"opencode: {result['executable'] or 'not found'}")
+        return
+    if args.command == 'metrics' or (args.command == 'task' and args.task_command in ('list', 'status', 'diff')):
+        import sqlite3
+        import sys
+        from pathlib import Path
+        from delegraft.usage import summary
+        from delegraft.security import require_no_known_secrets
+        from delegraft.workspace import Workspace, changes, WorkspaceError
+        db = (Path(args.state_dir).resolve() / 'tasks.sqlite3')
+        if not db.is_file():
+            print('delegraft: state database does not exist', file=sys.stderr)
+            raise SystemExit(1)
+        try:
+            with sqlite3.connect(db.as_uri() + '?mode=ro', uri=True) as conn:
+                if args.command == 'task' and args.task_command == 'list':
+                    rows = conn.execute('SELECT id,state FROM tasks ORDER BY rowid DESC LIMIT 100').fetchall()
+                    print(json.dumps([{'task_id': r[0], 'state': r[1]} for r in rows]))
+                else:
+                    row = conn.execute('SELECT state FROM tasks WHERE id=?', (args.task_id,)).fetchone()
+                    if row is None:
+                        raise ValueError('Task not found')
+                    if args.command == 'metrics':
+                        print(json.dumps(summary(conn, args.task_id)))
+                    elif args.task_command == 'status':
+                        print(json.dumps({'task_id': args.task_id, 'state': row[0]}))
+                    else:
+                        details = conn.execute('SELECT workspace,base FROM task_details WHERE task_id=?', (args.task_id,)).fetchone()
+                        if not details:
+                            raise ValueError('Workspace not available')
+                        patch, _ = changes(Workspace(Path(details[0]), details[1]))
+                        require_no_known_secrets(patch)
+                        sys.stdout.buffer.write(patch)
+        except (ValueError, sqlite3.Error, WorkspaceError, OSError, subprocess.SubprocessError) as exc:
+            print(f'delegraft: {exc}', file=sys.stderr)
+            raise SystemExit(1) from exc
+        return
+    if args.command == 'task':
+        import asyncio
+        import sys
+        from pathlib import Path
+        from delegraft.adapters.opencode import OpenCodeAdapter
+        from delegraft.apply import apply, preview, rollback
+        from delegraft.manager import TaskManager
+        from delegraft.ownership import OwnershipError
+        from delegraft.workspace import WorkspaceError
+        if args.reverse and not args.confirm:
+            parser.error('--reverse requires --confirm')
+        manager = None
+        try:
+            state_dir = Path(args.state_dir).resolve(strict=True)
+            if not (state_dir / 'tasks.sqlite3').is_file():
+                raise ValueError('State database does not exist')
+            manager = TaskManager(state_dir, OpenCodeAdapter())
+            project = Path(args.project)
+            if args.reverse:
+                print('reversed:', rollback(manager.store, args.task_id, project, args.confirm))
+            elif args.confirm:
+                print('applied:', apply(manager.store, args.task_id, project, args.confirm))
+            else:
+                patch, digest = preview(manager.store, args.task_id, project)
+                sys.stdout.buffer.write(patch)
+                sys.stdout.buffer.flush()
+                print(f'\nSHA-256: {digest}')
+        except (ValueError, KeyError, OSError, OwnershipError, WorkspaceError, subprocess.SubprocessError) as exc:
+            print(f'delegraft: {exc}', file=sys.stderr)
+            raise SystemExit(1) from exc
+        finally:
+            if manager is not None:
+                asyncio.run(manager.close())
+        return
     if args.command == 'mcp':
         from delegraft.mcp_server import serve
         import sys

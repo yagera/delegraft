@@ -84,8 +84,8 @@ async def get_task_diff(task_id: str) -> dict:
     try:
         diff, files = manager.diff(task_id)
         return {'diff': diff[:32768].decode('utf-8', 'replace'), 'truncated': len(diff) > 32768, 'files': files[:100]}
-    except (KeyError, ValueError):
-        return {'error': 'not_found'}
+    except (KeyError, ValueError, WorkspaceError):
+        return {'error': 'diff_unavailable_or_sensitive'}
 
 
 @mcp.tool()

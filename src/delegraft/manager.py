@@ -1,5 +1,6 @@
 """Experimental task lifecycle. Production execution remains disabled pending isolation."""
 import asyncio
+import hashlib
 import json
 import time
 import re
@@ -12,6 +13,7 @@ from delegraft.storage import Store
 from delegraft.workspace import Workspace, changes, create_workspace, remove_workspace
 from delegraft.verification import verify
 from delegraft.usage import record_step, summary
+from delegraft.security import require_no_known_secrets
 
 
 class TaskManager:
@@ -25,7 +27,7 @@ class TaskManager:
             columns = {row[1] for row in self.store.connection.execute('PRAGMA table_info(task_details)')}
             if 'session_id' not in columns:
                 self.store.connection.execute('ALTER TABLE task_details ADD COLUMN session_id TEXT')
-            for name, kind in (('model', 'TEXT'), ('usage', 'TEXT'), ('duration', 'REAL'), ('repair_rounds', 'INTEGER NOT NULL DEFAULT 0'), ('verification_duration', 'REAL')):
+            for name, kind in (('model', 'TEXT'), ('usage', 'TEXT'), ('duration', 'REAL'), ('repair_rounds', 'INTEGER NOT NULL DEFAULT 0'), ('verification_duration', 'REAL'), ('verified_digest', 'TEXT'), ('accepted_digest', 'TEXT')):
                 if name not in columns:
                     self.store.connection.execute(f'ALTER TABLE task_details ADD COLUMN {name} {kind}')
             self.store.connection.execute('CREATE TABLE IF NOT EXISTS usage_steps (task_id TEXT NOT NULL, attempt_id TEXT NOT NULL, event_key TEXT NOT NULL, identified INTEGER NOT NULL, usage TEXT NOT NULL, UNIQUE(task_id, event_key))')
@@ -119,7 +121,9 @@ class TaskManager:
         row = self.store.connection.execute('SELECT workspace,base FROM task_details WHERE task_id=?', (task_id,)).fetchone()
         if row is None:
             raise KeyError(task_id)
-        return changes(Workspace(Path(row[0]), row[1]))
+        patch, files = changes(Workspace(Path(row[0]), row[1]))
+        require_no_known_secrets(patch)
+        return patch, files
 
     async def verify_task(self, task_id: str, trusted_command: tuple[str, ...]):
         # Only the orchestrator supplies this argument; worker events are never commands.
@@ -128,8 +132,12 @@ class TaskManager:
             raise KeyError(task_id)
         self.store.move(task_id, State.VERIFICATION_PENDING, State.VERIFYING)
         try:
+            before = hashlib.sha256(self.diff(task_id)[0]).hexdigest()
             outcome = await asyncio.to_thread(verify, Path(row[0]), trusted_command)
-            self.store.connection.execute('UPDATE task_details SET verification_exit=?, verification_timed_out=?, verification_duration=? WHERE task_id=?', (outcome.exit_code, int(outcome.timed_out), outcome.duration_seconds, task_id))
+            after = hashlib.sha256(self.diff(task_id)[0]).hexdigest()
+            if before != after:
+                raise ValueError('Workspace changed during verification')
+            self.store.connection.execute('UPDATE task_details SET verification_exit=?, verification_timed_out=?, verification_duration=?, verified_digest=? WHERE task_id=?', (outcome.exit_code, int(outcome.timed_out), outcome.duration_seconds, after, task_id))
             self.store.move(task_id, State.VERIFYING, State.REVIEW_PENDING)
             return outcome
         except BaseException:
@@ -142,12 +150,18 @@ class TaskManager:
         result = self.result(task_id)
         if decision == 'accept' and (result['verification_exit'] != 0 or result['verification_timed_out'] is not False):
             raise ValueError('Acceptance requires successful independent verification')
+        accepted_digest = None
+        if decision == 'accept':
+            accepted_digest = hashlib.sha256(self.diff(task_id)[0]).hexdigest()
+            verified = self.store.connection.execute('SELECT verified_digest FROM task_details WHERE task_id=?', (task_id,)).fetchone()
+            if not verified or verified[0] != accepted_digest:
+                raise ValueError('Workspace differs from the verified result')
         target = {'accept': State.ACCEPTED, 'reject': State.REJECTED, 'request_changes': State.CHANGES_REQUESTED}[decision]
         # Both decision and state are committed atomically.
         self.store.connection.execute('BEGIN IMMEDIATE')
         try:
             self.store.move(task_id, State.REVIEW_PENDING, target)
-            self.store.connection.execute('UPDATE task_details SET review=? WHERE task_id=?', (decision, task_id))
+            self.store.connection.execute('UPDATE task_details SET review=?, accepted_digest=? WHERE task_id=?', (decision, accepted_digest, task_id))
             self.store.connection.execute('COMMIT')
         except BaseException:
             self.store.connection.execute('ROLLBACK')
@@ -176,7 +190,7 @@ class TaskManager:
         try:
             self.store.move(task_id, State.CHANGES_REQUESTED, State.QUEUED)
             self.store.connection.execute(
-                'UPDATE task_details SET repair_rounds=repair_rounds+1, verification_exit=NULL, verification_timed_out=NULL, verification_duration=NULL, review=NULL WHERE task_id=?', (task_id,))
+                'UPDATE task_details SET repair_rounds=repair_rounds+1, verification_exit=NULL, verification_timed_out=NULL, verification_duration=NULL, verified_digest=NULL, accepted_digest=NULL, review=NULL WHERE task_id=?', (task_id,))
             self.store.connection.execute('COMMIT')
         except BaseException:
             self.store.connection.execute('ROLLBACK')

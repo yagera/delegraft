@@ -10,6 +10,10 @@ from delegraft.ownership import OwnershipError
 
 
 class FakeAdapter:
+    def capabilities(self):
+        from delegraft.core import Capabilities
+        return Capabilities(continuation=True)
+
     async def run(self, request):
         (request.workspace / 'file').write_text('changed')
         yield AgentEvent('text', {'type': 'text', 'text': 'secret-test-value', 'sessionID': 'session-test'})
@@ -49,6 +53,8 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(manager.result(task_id)['state'], 'review_pending')
             manager.review(task_id, 'accept')
             self.assertEqual(manager.result(task_id)['review'], 'accept')
+            with self.assertRaises(ValueError):
+                manager.continue_task(task_id, 'must not rerun accepted work')
             await manager.close()
             restarted = TaskManager(state, FakeAdapter())
             self.assertEqual(restarted.store.state(task_id), State.ACCEPTED)
@@ -64,7 +70,9 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             manager.store.move('failed', State.CREATED, State.QUEUED)
             manager.store.move('failed', State.QUEUED, State.RUNNING)
             manager.store.move('failed', State.RUNNING, State.VERIFICATION_PENDING)
-            await manager.verify_task('failed', (sys.executable, '-c', 'raise SystemExit(1)'))
+            from unittest.mock import patch
+            with patch.object(manager, 'diff', return_value=(b'fake patch', [])):
+                await manager.verify_task('failed', (sys.executable, '-c', 'raise SystemExit(1)'))
             with self.assertRaises(ValueError):
                 manager.review('failed', 'accept')
             manager.review('failed', 'reject')

@@ -44,6 +44,34 @@ class SubprocessTests(unittest.IsolatedAsyncioTestCase):
                 async for _ in OpenCodeAdapter(OpenCodeConfig(executable=str(script))).run(request):
                     pass
 
+    async def test_cancel_stops_process_group_descendant(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / 'fake'
+            script.write_text('#!/bin/sh\nsleep 30 &\necho $! > child.pid\nwait\n')
+            script.chmod(0o755)
+            adapter = OpenCodeAdapter(OpenCodeConfig(executable=str(script)))
+            request = ExecutionRequest('task', 'attempt', 'hello', Path(directory), 'model')
+            async def consume():
+                async for _ in adapter.run(request):
+                    pass
+            task = asyncio.create_task(consume())
+            pid_file = Path(directory) / 'child.pid'
+            for _ in range(100):
+                if pid_file.exists():
+                    break
+                await asyncio.sleep(.01)
+            self.assertTrue(pid_file.exists())
+            pid = int(pid_file.read_text())
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            procstat = Path(f'/proc/{pid}/stat')
+            for _ in range(100):
+                if not procstat.exists() or procstat.read_text().split()[2] == 'Z':
+                    break
+                await asyncio.sleep(.01)
+            self.assertTrue(not procstat.exists() or procstat.read_text().split()[2] == 'Z')
+
     async def test_invalid_workspace(self):
         request = ExecutionRequest('task', 'attempt', 'hello', Path('/not/a/workspace'), 'model')
         with self.assertRaises(AdapterError):

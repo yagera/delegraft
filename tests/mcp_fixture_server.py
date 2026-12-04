@@ -20,7 +20,7 @@ class TestManager(OriginalManager):
         super().__init__(state_dir, FakeAdapter(), execution_allowed=True)
         self.execution_settings = {'repo': Path(os.environ['TEST_REPO']),
             'root': Path(os.environ['TEST_WORKTREES']), 'model': 'fixture',
-            'verification': (sys.executable, '-c', 'import answer; assert answer.answer() == 42')}
+            'verification': (sys.executable, '-B', '-c', 'import answer; assert answer.answer() == 42')}
 
 
 server.TaskManager = TestManager
