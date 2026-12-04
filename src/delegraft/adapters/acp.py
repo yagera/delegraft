@@ -14,6 +14,7 @@ class AcpTransport:
         self.next_id = 1
         self.pending = {}
         self.permissions = asyncio.Queue(maxsize=16)
+        self.updates = asyncio.Queue(maxsize=128)
         self.permission_options = {}
         self.reader = asyncio.create_task(self._read())
 
@@ -55,6 +56,11 @@ class AcpTransport:
                         raise AcpError('Permission request has no options')
                     self.permission_options[identifier] = valid
                     self.permissions.put_nowait({'request_id': identifier, 'params': params})
+                elif method == 'session/update' and identifier is None:
+                    params = message.get('params')
+                    if not isinstance(params, dict) or self.updates.full():
+                        raise AcpError('Invalid or excessive session updates')
+                    self.updates.put_nowait(params)
                 elif method and identifier is not None:
                     await self._send({'jsonrpc': '2.0', 'id': identifier, 'error': {'code': -32601, 'message': 'Unsupported request'}})
                 elif identifier in self.pending:
@@ -84,6 +90,25 @@ class AcpTransport:
             return await asyncio.wait_for(future, timeout)
         finally:
             self.pending.pop(identifier, None)
+
+    async def initialize(self):
+        return await self.request('initialize', {'protocolVersion': 1, 'clientCapabilities': {},
+                                                  'clientInfo': {'name': 'delegraft', 'version': '0.1'}})
+
+    async def new_session(self, workspace: Path):
+        if not workspace.is_absolute():
+            raise AcpError('Session workspace must be absolute')
+        return await self.request('session/new', {'cwd': str(workspace), 'mcpServers': []})
+
+    async def load_session(self, workspace: Path, session_id: str):
+        if not workspace.is_absolute() or not session_id:
+            raise AcpError('Workspace and session ID are required')
+        return await self.request('session/load', {'cwd': str(workspace), 'sessionId': session_id, 'mcpServers': []})
+
+    async def cancel_session(self, session_id: str):
+        if not session_id:
+            raise AcpError('Session ID is required')
+        await self._send({'jsonrpc': '2.0', 'method': 'session/cancel', 'params': {'sessionId': session_id}})
 
     async def respond_permission(self, request_id, option_id: str):
         options = self.permission_options.get(request_id)

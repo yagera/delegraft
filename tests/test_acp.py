@@ -15,6 +15,7 @@ for line in sys.stdin:
  m=json.loads(line)
  if m.get('method')=='initialize':
   print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':{'protocolVersion':1}}),flush=True)
+  print(json.dumps({'jsonrpc':'2.0','method':'session/update','params':{'sessionId':'fixture','update':{'sessionUpdate':'agent_message_chunk'}}}),flush=True)
   print(json.dumps({'jsonrpc':'2.0','id':42,'method':'session/request_permission','params':{'options':[{'optionId':'once'},{'optionId':'reject'}]}}),flush=True)
  elif m.get('id')==42:
   open('permission-result.txt','w').write(m['result']['outcome']['optionId'])
@@ -24,6 +25,8 @@ for line in sys.stdin:
             try:
                 result = await client.request('initialize', {'protocolVersion': 1})
                 self.assertEqual(result['protocolVersion'], 1)
+                update = await asyncio.wait_for(client.updates.get(), 2)
+                self.assertEqual(update['sessionId'], 'fixture')
                 pending = await asyncio.wait_for(client.permissions.get(), 2)
                 self.assertEqual(pending['request_id'], 42)
                 with self.assertRaises(AcpError):
