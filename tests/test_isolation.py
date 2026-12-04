@@ -200,3 +200,49 @@ print(json.dumps(result))
                 self.assertTrue(lease.path.exists())
             finally:
                 lease.close()
+
+    def test_offline_verifier_blocks_untrusted_code_file_and_network_writes(self):
+        from delegraft.isolation import verify_offline
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / 'workspace'
+            workspace.mkdir()
+            outside = root / 'external'
+            outside.write_text('safe')
+            verifier = root / 'verify.py'
+            verifier.write_text("""import pathlib, runpy
+runpy.run_path('/workspace/untrusted.py')
+print('verifier-finished')
+""")
+            (workspace / 'untrusted.py').write_text("""import pathlib, socket
+for target in ['/trusted/verifier.py', '/workspace/changed', %r]:
+    try:
+        pathlib.Path(target).write_text('tampered')
+        raise RuntimeError('unexpected write access: ' + target)
+    except OSError:
+        pass
+s = socket.socket(); s.settimeout(.5)
+assert s.connect_ex(('1.1.1.1', 53)) != 0
+""" % str(outside))
+            result = verify_offline(workspace, verifier, timeout=5)
+            self.assertEqual(result.exit_code, 0, result.output)
+            self.assertIn(b'verifier-finished', result.output)
+            self.assertEqual(outside.read_text(), 'safe')
+            self.assertFalse((workspace / 'changed').exists())
+            self.assertIn('runpy.run_path', verifier.read_text())
+
+    def test_offline_verifier_refuses_workspace_and_symlink(self):
+        from delegraft.isolation import verify_offline
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / 'workspace'
+            workspace.mkdir()
+            inside = workspace / 'verify.py'
+            inside.write_text('pass')
+            outside = root / 'verify.py'
+            outside.write_text('pass')
+            link = root / 'link.py'
+            link.symlink_to(outside)
+            for verifier in (inside, link):
+                with self.assertRaises(ValueError):
+                    verify_offline(workspace, verifier)
