@@ -27,6 +27,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest='command', required=True)
     doctor = sub.add_parser('doctor', help='Inspect agent executables')
     doctor.add_argument('--json', action='store_true')
+    doctor.add_argument('--state-dir', help='Inspect recorded experimental cgroup leases without terminating them')
     doctor.add_argument('--codex', default='codex', help='Codex executable name or absolute path')
     doctor.add_argument('--opencode', default='opencode', help='OpenCode executable name or absolute path')
     mcp = sub.add_parser('mcp', help='MCP server')
@@ -203,10 +204,20 @@ def main() -> None:
     if args.command == 'doctor':
         result = {name: inspect_client(name, executable) for name, executable in
                   (('codex', args.codex), ('opencode', args.opencode), ('git', 'git'))}
+        if args.state_dir:
+            from pathlib import Path
+            from delegraft.cgroups import CgroupUnavailable, inspect_leases
+            try:
+                result['cgroup_leases'] = inspect_leases(Path(args.state_dir))
+            except (CgroupUnavailable, OSError) as exc:
+                parser.error(f'Cannot inspect cgroup leases: {exc}')
         if args.json:
             print(json.dumps(result))
         else:
             for name, info in result.items():
+                if name == 'cgroup_leases':
+                    print(f'cgroup leases: {json.dumps(info)}')
+                    continue
                 print(f"{name}: {info['executable'] or 'not found'}")
                 if info['capabilities'] is not None:
                     print(f"  capabilities: {info['capabilities']}")

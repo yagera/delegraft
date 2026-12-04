@@ -120,3 +120,83 @@ print(json.dumps(result))
             with patch('delegraft.isolation.shutil.which', return_value=str(fake)):
                 with self.assertRaises(IsolationUnavailable):
                     run_offline(Path(directory), ('/usr/bin/true',))
+
+    def test_recorded_lease_is_inspectable_without_killing(self):
+        import subprocess
+        from delegraft.cgroups import CgroupLease, inspect_leases
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            lease = CgroupLease.create(state)
+            child = None
+            try:
+                empty = inspect_leases(state)
+                self.assertEqual(len(empty), 1)
+                self.assertEqual(empty[0]['status'], 'empty')
+                child = subprocess.Popen(['/usr/bin/sleep', '30'])
+                (lease.path / 'cgroup.procs').write_text(str(child.pid))
+                observed = inspect_leases(state)
+                self.assertEqual(observed[0]['status'], 'populated')
+                self.assertGreaterEqual(observed[0]['direct_process_count'], 1)
+                self.assertIsNone(child.poll())
+            finally:
+                lease.close()
+                if child is not None:
+                    child.wait(timeout=5)
+            self.assertEqual(inspect_leases(state), [])
+
+    def test_lease_inspection_rejects_forged_marker(self):
+        import json
+        from delegraft.cgroups import inspect_leases
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            ledger = state / 'cgroup-leases'
+            ledger.mkdir(mode=0o700)
+            identifier = 'a' * 32
+            (ledger / (identifier + '.json')).write_text(json.dumps({'id': identifier, 'path': '/tmp/delegraft-' + identifier, 'inode': 0}))
+            self.assertEqual(inspect_leases(state), [{'id': identifier, 'status': 'invalid'}])
+
+    def test_lease_inspection_refuses_symlink_marker(self):
+        from delegraft.cgroups import inspect_leases
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            ledger = state / 'cgroup-leases'
+            ledger.mkdir(mode=0o700)
+            target = state / 'control'
+            target.write_text('control')
+            identifier = 'b' * 32
+            (ledger / (identifier + '.json')).symlink_to(target)
+            self.assertEqual(inspect_leases(state), [{'id': identifier, 'status': 'invalid'}])
+            self.assertEqual(target.read_text(), 'control')
+
+    def test_lease_refuses_changed_identity(self):
+        from delegraft.cgroups import CgroupLease, CgroupUnavailable
+        lease = CgroupLease.create()
+        original = lease.group_inode
+        try:
+            lease.group_inode = original + 1
+            with self.assertRaises(CgroupUnavailable):
+                lease.close()
+            self.assertTrue(lease.path.exists())
+        finally:
+            lease.group_inode = original
+            lease.close()
+
+    def test_doctor_reports_lease_without_modifying_it(self):
+        import contextlib
+        import io
+        import json
+        from unittest.mock import patch
+        from delegraft.cli import main
+        from delegraft.cgroups import CgroupLease
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            lease = CgroupLease.create(state)
+            try:
+                output = io.StringIO()
+                with patch('sys.argv', ['delegraft', 'doctor', '--json', '--state-dir', str(state),
+                                        '--opencode', '/usr/bin/true']), contextlib.redirect_stdout(output):
+                    main()
+                self.assertEqual(json.loads(output.getvalue())['cgroup_leases'][0]['status'], 'empty')
+                self.assertTrue(lease.path.exists())
+            finally:
+                lease.close()

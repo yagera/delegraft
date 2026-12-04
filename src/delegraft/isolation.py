@@ -10,7 +10,7 @@ class IsolationUnavailable(Exception):
     """The offline isolation prerequisites are not available."""
 
 
-def run_offline(workspace: Path, argv: tuple[str, ...], timeout: float = 30) -> VerificationResult:
+def run_offline(workspace: Path, argv: tuple[str, ...], timeout: float = 30, *, state_dir: Path | None = None) -> VerificationResult:
     """Run a system executable in an isolated offline mount and PID namespace.
 
     This is not a provider-authenticated execution mode and does not implement
@@ -40,7 +40,7 @@ def run_offline(workspace: Path, argv: tuple[str, ...], timeout: float = 30) -> 
                '--clearenv', '--setenv', 'HOME', '/tmp', '--setenv', 'PATH', '/usr/bin:/bin',
                '--', *argv)
     try:
-        lease = CgroupLease.create()
+        lease = CgroupLease.create(state_dir)
     except CgroupUnavailable as exc:
         raise IsolationUnavailable('An owned cgroup v2 lease is required') from exc
     try:
