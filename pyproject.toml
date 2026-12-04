@@ -10,6 +10,9 @@ requires-python = ">=3.12"
 dependencies = ["mcp>=1.30,<2"]
 license = {text = "Apache-2.0"}
 
+[project.optional-dependencies]
+dev = ["ruff==0.11.13", "mypy==1.16.1"]
+
 [project.scripts]
 delegraft = "delegraft.cli:main"
 

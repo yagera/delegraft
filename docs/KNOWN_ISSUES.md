@@ -21,3 +21,5 @@ Experimental ACP permission responses are explicit API calls, but the MCP respon
 Optional offline cgroup lease records permit read-only `doctor --state-dir` inspection, not safe automatic recovery. There is a crash window before the marker is saved; only explicitly recorded groups are visible, and same-user interference and path races are not fully prevented. No processes are killed by inspection. These records are not enabled for the production agent backend and do not establish authenticated worker isolation.
 
 New event payloads are minimized at the Store boundary, but existing SQLite databases and WAL files are not retroactively scrubbed. Other data paths, including prompts, approval details, verifier output, patches and configuration, still require a complete threat-specific secret-handling review. Hashing untrusted identifiers does not prevent all information leakage.
+
+Ruff formatting and mypy gates cover an incremental subset, not the complete repository. Existing files outside that subset require migration and type annotations. The GitHub Actions workflow is configured but its remote execution has not yet been verified.

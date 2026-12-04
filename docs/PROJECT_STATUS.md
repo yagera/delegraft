@@ -85,3 +85,5 @@ Validation after lease diagnostics: 68 automated tests passed.
 Event storage now minimizes all new event records at the Store boundary, even when called outside TaskManager: only a fixed event category is retained and deduplication keys are hashed. Provider-supplied usage identifiers are hashed while numeric usage observations are retained. The change does not sanitize historic databases or establish comprehensive secret protection.
 
 Validation: 70 automated tests passed after event minimization.
+
+A reproducible quality workflow now runs Ruff lint across `src` and `tests`, Ruff formatting checks on the migrated security/storage/usage files and their tests, mypy on the security and storage modules, and the complete unittest suite. The incremental scope avoids reformatting the existing tree; it is not repository-wide format or type coverage. Locally all configured checks passed and 70 tests passed. GitHub Actions has been configured but has not yet been observed running remotely.

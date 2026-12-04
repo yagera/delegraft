@@ -7,7 +7,6 @@ from mcp.server.fastmcp import FastMCP
 from delegraft.adapters.opencode import OpenCodeAdapter, OpenCodeConfig
 from delegraft.manager import TaskManager
 from delegraft.control import start_control, close_control
-from delegraft.profiles import ExecutionProfile, require_execution
 from delegraft.workspace import WorkspaceError
 
 manager: TaskManager | None = None

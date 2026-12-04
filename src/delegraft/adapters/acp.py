@@ -69,7 +69,7 @@ class AcpTransport:
                         future.set_exception(AcpError('ACP request failed'))
                     else:
                         future.set_result(message.get('result'))
-        except (ValueError, TypeError, KeyError, OSError, asyncio.LimitOverrunError) as exc:
+        except (ValueError, TypeError, KeyError, OSError, asyncio.LimitOverrunError):
             error = AcpError('Invalid or oversized ACP stream')
         except AcpError as exc:
             error = exc
