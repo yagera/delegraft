@@ -1,4 +1,5 @@
 """Bounded provider-reported step observations, without assuming cache semantics."""
+import hashlib
 import json
 import re
 import uuid
@@ -10,7 +11,11 @@ def record_step(connection, task_id, attempt_id, part):
         return
     identifier = part.get('partID', part.get('id'))
     identified = isinstance(identifier, str) and bool(re.fullmatch(r'[A-Za-z0-9_-]{1,128}', identifier))
-    event_key = identifier if identified else uuid.uuid4().hex
+    # Provider-supplied identifiers are untrusted and may contain sensitive text.
+    event_key = hashlib.sha256(identifier.encode()).hexdigest() if identified else uuid.uuid4().hex
+    if identified and connection.execute('SELECT 1 FROM usage_steps WHERE task_id=? AND event_key=?',
+                                         (task_id, identifier)).fetchone():
+        return
     usage = {}
     tokens = part.get('tokens')
     if isinstance(tokens, dict):

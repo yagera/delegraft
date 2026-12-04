@@ -81,3 +81,7 @@ The full suite now has 63 passing tests, including a fake-ACP request carried th
 Experimental cgroup diagnostics can optionally record a private lease marker and inspect it with `delegraft doctor --state-dir STATE_DIR`. Inspection is read-only and verifies basic marker and cgroup identity; it never terminates processes. Tests cover a real owned child, forged and symlink markers, and refusal to terminate a cgroup after an identity mismatch. Recording must be explicitly requested by the offline runner and is not connected to the production agent backend. A crash between cgroup creation and marker persistence may leave an unrecorded group; markers do not establish ownership against an attacker with the same user identity, and no crash cleanup is implemented. Earlier status paragraphs are historical; the later ACP integration and verification updates supersede them.
 
 Validation after lease diagnostics: 68 automated tests passed.
+
+Event storage now minimizes all new event records at the Store boundary, even when called outside TaskManager: only a fixed event category is retained and deduplication keys are hashed. Provider-supplied usage identifiers are hashed while numeric usage observations are retained. The change does not sanitize historic databases or establish comprehensive secret protection.
+
+Validation: 70 automated tests passed after event minimization.

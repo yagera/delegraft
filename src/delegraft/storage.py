@@ -1,4 +1,5 @@
 """Transactional local task and event storage."""
+import hashlib
 import json
 import sqlite3
 from pathlib import Path
@@ -45,10 +46,17 @@ class Store:
             raise ValueError('Task missing or state changed concurrently')
 
     def append(self, task_id: str, event_key: str, event: AgentEvent) -> bool:
-        payload = json.dumps(event.raw, separators=(',', ':'), ensure_ascii=False)
+        # Persist only a bounded event category, never worker-controlled raw content.
+        kind = event.kind if event.kind in {'step_start', 'step_finish', 'text', 'tool_use', 'permission_request'} else 'other'
+        payload = json.dumps({'type': kind}, separators=(',', ':'))
+        key = hashlib.sha256(event_key.encode('utf-8')).hexdigest()
+        # Preserve deduplication against records made before identifiers were hashed.
+        if self.connection.execute('SELECT 1 FROM events WHERE task_id=? AND event_key=?',
+                                   (task_id, event_key)).fetchone():
+            return False
         cursor = self.connection.execute(
             'INSERT INTO events(task_id,event_key,kind,raw) VALUES (?,?,?,?) '
-            'ON CONFLICT(task_id,event_key) DO NOTHING', (task_id, event_key, event.kind, payload))
+            'ON CONFLICT(task_id,event_key) DO NOTHING', (task_id, key, kind, payload))
         return cursor.rowcount == 1
 
     def events(self, task_id: str, after: int = 0, limit: int = 100):
