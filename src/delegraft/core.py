@@ -26,12 +26,13 @@ TRANSITIONS = {
     State.CREATED: {State.QUEUED, State.CANCELLED},
     State.QUEUED: {State.RUNNING, State.CANCELLED, State.INTERRUPTED},
     State.RUNNING: {State.WAITING_FOR_APPROVAL, State.VERIFICATION_PENDING, State.FAILED, State.CANCELLED, State.TIMED_OUT, State.INTERRUPTED},
-    State.WAITING_FOR_APPROVAL: {State.RUNNING, State.CANCELLED, State.INTERRUPTED},
+    State.WAITING_FOR_APPROVAL: {State.RUNNING, State.CANCELLED, State.INTERRUPTED, State.FAILED, State.TIMED_OUT},
     State.VERIFICATION_PENDING: {State.VERIFYING, State.CANCELLED},
     State.VERIFYING: {State.REVIEW_PENDING, State.FAILED, State.CANCELLED, State.INTERRUPTED},
     State.REVIEW_PENDING: {State.ACCEPTED, State.REJECTED, State.CHANGES_REQUESTED},
     State.CHANGES_REQUESTED: {State.QUEUED, State.REJECTED, State.CANCELLED},
     State.INTERRUPTED: {State.QUEUED, State.CANCELLED, State.REJECTED},
+    State.FAILED: {State.QUEUED},
 }
 
 
@@ -62,6 +63,10 @@ class ExecutionRequest:
 class AgentEvent:
     kind: str
     raw: dict
+
+
+class ProviderRateLimited(Exception):
+    """The provider reported a limit; retry is always explicit."""
 
 
 class UnsupportedCapability(Exception):
