@@ -7,7 +7,7 @@ import re
 import uuid
 from pathlib import Path
 
-from delegraft.core import AgentEvent, ExecutionRequest, State
+from delegraft.core import AgentEvent, ExecutionRequest, ProviderRateLimited, State
 from delegraft.ownership import OwnerLock
 from delegraft.storage import Store
 from delegraft.workspace import Workspace, changes, create_workspace, remove_workspace
@@ -27,7 +27,7 @@ class TaskManager:
             columns = {row[1] for row in self.store.connection.execute('PRAGMA table_info(task_details)')}
             if 'session_id' not in columns:
                 self.store.connection.execute('ALTER TABLE task_details ADD COLUMN session_id TEXT')
-            for name, kind in (('model', 'TEXT'), ('usage', 'TEXT'), ('duration', 'REAL'), ('repair_rounds', 'INTEGER NOT NULL DEFAULT 0'), ('verification_duration', 'REAL'), ('verified_digest', 'TEXT'), ('accepted_digest', 'TEXT')):
+            for name, kind in (('model', 'TEXT'), ('usage', 'TEXT'), ('duration', 'REAL'), ('repair_rounds', 'INTEGER NOT NULL DEFAULT 0'), ('verification_duration', 'REAL'), ('failure_kind', 'TEXT'), ('rate_retries', 'INTEGER NOT NULL DEFAULT 0'), ('verified_digest', 'TEXT'), ('accepted_digest', 'TEXT')):
                 if name not in columns:
                     self.store.connection.execute(f'ALTER TABLE task_details ADD COLUMN {name} {kind}')
             self.store.connection.execute('CREATE TABLE IF NOT EXISTS usage_steps (task_id TEXT NOT NULL, attempt_id TEXT NOT NULL, event_key TEXT NOT NULL, identified INTEGER NOT NULL, usage TEXT NOT NULL, UNIQUE(task_id, event_key))')
@@ -61,7 +61,17 @@ class TaskManager:
         try:
             self.store.move(task_id, State.QUEUED, State.RUNNING)
             if existing_workspace is None:
-                workspace = await asyncio.to_thread(create_workspace, repo, root)
+                creation = asyncio.create_task(asyncio.to_thread(create_workspace, repo, root))
+                try:
+                    workspace = await asyncio.shield(creation)
+                except asyncio.CancelledError:
+                    # Wait for Git to finish so a created worktree is not lost on cancellation.
+                    try:
+                        workspace = await creation
+                        self.store.connection.execute('INSERT INTO task_details(task_id,workspace,base,model) VALUES (?,?,?,?)', (task_id, str(workspace.path), workspace.base_commit, model))
+                    except Exception:
+                        pass
+                    raise
                 self.store.connection.execute('INSERT INTO task_details(task_id,workspace,base,model) VALUES (?,?,?,?)', (task_id, str(workspace.path), workspace.base_commit, model))
             else:
                 workspace = existing_workspace
@@ -97,6 +107,10 @@ class TaskManager:
             if current in {State.QUEUED, State.RUNNING}:
                 self.store.move(task_id, current, State.CANCELLED)
             raise
+        except ProviderRateLimited:
+            self.store.connection.execute('UPDATE task_details SET failure_kind=? WHERE task_id=?', ('rate_limited', task_id))
+            if self.store.state(task_id) == State.RUNNING:
+                self.store.move(task_id, State.RUNNING, State.FAILED)
         except TimeoutError:
             if self.store.state(task_id) == State.RUNNING:
                 self.store.move(task_id, State.RUNNING, State.TIMED_OUT)
@@ -112,10 +126,10 @@ class TaskManager:
 
     def result(self, task_id: str) -> dict:
         state = self.store.state(task_id)
-        row = self.store.connection.execute('SELECT verification_exit, verification_timed_out, review, session_id, model, usage, duration, verification_duration FROM task_details WHERE task_id=?', (task_id,)).fetchone()
+        row = self.store.connection.execute('SELECT verification_exit, verification_timed_out, review, session_id, model, usage, duration, verification_duration, failure_kind FROM task_details WHERE task_id=?', (task_id,)).fetchone()
         return {'task_id': task_id, 'state': state.value, 'verification_exit': row[0] if row else None,
                 'verification_timed_out': bool(row[1]) if row and row[1] is not None else None,
-                'review': row[2] if row else None, 'session_id': row[3] if row else None, 'model': row[4] if row else None, 'provider_usage': json.loads(row[5]) if row and row[5] else None, 'duration_seconds': row[6] if row else None, 'verification_duration_seconds': row[7] if row else None, 'attempt_count': self.store.connection.execute('SELECT count(*) FROM attempts WHERE task_id=?', (task_id,)).fetchone()[0] or None, 'usage_observation': summary(self.store.connection, task_id), 'observed_tool_events': self.store.connection.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='tool_use'", (task_id,)).fetchone()[0] or None, 'total_attempt_duration_seconds': self.store.connection.execute('SELECT CASE WHEN count(*)=count(duration) THEN sum(duration) ELSE NULL END FROM attempts WHERE task_id=?', (task_id,)).fetchone()[0]}
+                'review': row[2] if row else None, 'session_id': row[3] if row else None, 'model': row[4] if row else None, 'provider_usage': json.loads(row[5]) if row and row[5] else None, 'duration_seconds': row[6] if row else None, 'verification_duration_seconds': row[7] if row else None, 'failure_kind': row[8] if row else None, 'attempt_count': self.store.connection.execute('SELECT count(*) FROM attempts WHERE task_id=?', (task_id,)).fetchone()[0] or None, 'usage_observation': summary(self.store.connection, task_id), 'observed_tool_events': self.store.connection.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='tool_use'", (task_id,)).fetchone()[0] or None, 'total_attempt_duration_seconds': self.store.connection.execute('SELECT CASE WHEN count(*)=count(duration) THEN sum(duration) ELSE NULL END FROM attempts WHERE task_id=?', (task_id,)).fetchone()[0]}
 
     def diff(self, task_id: str) -> tuple[bytes, list[str]]:
         row = self.store.connection.execute('SELECT workspace,base FROM task_details WHERE task_id=?', (task_id,)).fetchone()
@@ -133,7 +147,16 @@ class TaskManager:
         self.store.move(task_id, State.VERIFICATION_PENDING, State.VERIFYING)
         try:
             before = hashlib.sha256(self.diff(task_id)[0]).hexdigest()
-            outcome = await asyncio.to_thread(verify, Path(row[0]), trusted_command)
+            verification = asyncio.create_task(asyncio.to_thread(verify, Path(row[0]), trusted_command))
+            try:
+                outcome = await asyncio.shield(verification)
+            except asyncio.CancelledError:
+                # Thread-backed verification cannot be stopped by cancelling its awaiter.
+                try:
+                    await verification
+                except Exception:
+                    pass
+                raise
             after = hashlib.sha256(self.diff(task_id)[0]).hexdigest()
             if before != after:
                 raise ValueError('Workspace changed during verification')
@@ -197,6 +220,28 @@ class TaskManager:
             raise
         self.running[task_id] = asyncio.create_task(
             self._run(task_id, workspace.path, workspace.path, feedback, row[2], workspace, row[3]))
+
+    def retry_rate_limit(self, task_id: str, instruction: str):
+        """Explicitly retry one rate-limited session with the same model; never automatic."""
+        if not self.execution_allowed or self.running:
+            raise ValueError('Execution disabled or another task is running')
+        if not instruction or len(instruction) > 16000 or not self.adapter.capabilities().continuation:
+            raise ValueError('A continuation instruction and capability are required')
+        row = self.store.connection.execute('SELECT workspace,base,model,session_id,failure_kind,rate_retries FROM task_details WHERE task_id=?', (task_id,)).fetchone()
+        if row is None or row[4] != 'rate_limited' or not row[3] or row[5] >= 1:
+            raise ValueError('No retryable session or retry limit reached')
+        workspace = Workspace(Path(row[0]), row[1])
+        if not workspace.path.is_dir():
+            raise ValueError('Workspace is unavailable')
+        self.store.connection.execute('BEGIN IMMEDIATE')
+        try:
+            self.store.move(task_id, State.FAILED, State.QUEUED)
+            self.store.connection.execute('UPDATE task_details SET rate_retries=rate_retries+1,failure_kind=NULL WHERE task_id=?', (task_id,))
+            self.store.connection.execute('COMMIT')
+        except BaseException:
+            self.store.connection.execute('ROLLBACK')
+            raise
+        self.running[task_id] = asyncio.create_task(self._run(task_id, workspace.path, workspace.path, instruction, row[2], workspace, row[3]))
 
     def cleanup(self, task_id: str, repo: Path, root: Path):
         if self.store.state(task_id) not in {State.ACCEPTED, State.REJECTED, State.FAILED, State.CANCELLED, State.TIMED_OUT}:

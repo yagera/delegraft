@@ -39,6 +39,15 @@ def main() -> None:
     serve_parser.add_argument('--opencode', default='opencode')
     serve_parser.add_argument('--model', default='opencode/deepseek-v4.1-flash-free')
     serve_parser.add_argument('--timeout', type=int, default=300)
+    for action in ('connect', 'disconnect'):
+        connection = sub.add_parser(action, help=f'{action.title()} a selected client configuration')
+        client_sub = connection.add_subparsers(dest='client', required=True)
+        codex = client_sub.add_parser('codex')
+        codex.add_argument('--config', required=True, help='Explicit Codex TOML configuration path')
+        codex.add_argument('--confirm', action='store_true', help='Apply the previewed change and create a private backup')
+        if action == 'connect':
+            codex.add_argument('--state-dir', required=True, help='Absolute private state directory for this server')
+            codex.add_argument('--executable', default=shutil.which('delegraft'), help='Absolute Delegraft executable')
     agents = sub.add_parser('agents', help='Inspect available agent clients')
     agent_sub = agents.add_subparsers(dest='agents_command', required=True)
     agents_list = agent_sub.add_parser('list')
@@ -55,6 +64,9 @@ def main() -> None:
         view = task_sub.add_parser(name)
         view.add_argument('task_id')
         view.add_argument('--state-dir', required=True)
+    cancel_parser = task_sub.add_parser('cancel', help='Request cancellation from the owning server')
+    cancel_parser.add_argument('task_id')
+    cancel_parser.add_argument('--state-dir', required=True)
     apply_parser = task_sub.add_parser('apply', help='Preview or apply an accepted patch')
     apply_parser.add_argument('task_id')
     apply_parser.add_argument('--state-dir', required=True)
@@ -62,6 +74,23 @@ def main() -> None:
     apply_parser.add_argument('--confirm', help='SHA-256 of the reviewed patch; omit to preview')
     apply_parser.add_argument('--reverse', action='store_true', help='Reverse the exact accepted patch; requires --confirm')
     args = parser.parse_args()
+    if args.command in ('connect', 'disconnect'):
+        import sys
+        from pathlib import Path
+        from delegraft.codex_connection import ConnectionError, connect, disconnect
+        try:
+            config = Path(args.config).expanduser().absolute()
+            if args.command == 'connect':
+                if not args.executable:
+                    raise ConnectionError('Delegraft executable not found')
+                result = connect(config, Path(args.executable), Path(args.state_dir).expanduser(), confirm=args.confirm)
+            else:
+                result = disconnect(config, confirm=args.confirm)
+            print(json.dumps(result))
+        except (ConnectionError, OSError, UnicodeError) as exc:
+            print(f'delegraft: {exc}', file=sys.stderr)
+            raise SystemExit(1) from exc
+        return
     if args.command == 'agents':
         result = {'id': 'opencode', **inspect_client('opencode', args.opencode)}
         print(json.dumps(result) if args.json else f"opencode: {result['executable'] or 'not found'}")
@@ -98,6 +127,20 @@ def main() -> None:
                         require_no_known_secrets(patch)
                         sys.stdout.buffer.write(patch)
         except (ValueError, sqlite3.Error, WorkspaceError, OSError, subprocess.SubprocessError) as exc:
+            print(f'delegraft: {exc}', file=sys.stderr)
+            raise SystemExit(1) from exc
+        return
+    if args.command == 'task' and args.task_command == 'cancel':
+        import asyncio
+        import sys
+        from pathlib import Path
+        from delegraft.control import ControlError, cancel_task
+        try:
+            result = asyncio.run(cancel_task(Path(args.state_dir).resolve(strict=True), args.task_id))
+            print(json.dumps(result))
+            if 'error' in result:
+                raise SystemExit(1)
+        except (ControlError, OSError) as exc:
             print(f'delegraft: {exc}', file=sys.stderr)
             raise SystemExit(1) from exc
         return

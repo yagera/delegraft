@@ -102,3 +102,16 @@ class DoctorTests(unittest.TestCase):
         import sys
         self.assertTrue(inspect_client('codex', sys.executable)['available'])
         self.assertFalse(inspect_client('codex', '/nonexistent/delegraft-client')['available'])
+
+class RateLimitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rate_limit_is_classified_without_sensitive_message(self):
+        from delegraft.adapters.opencode import RateLimitError
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / 'fake'
+            script.write_text('#!/bin/sh\nprintf \'{"type":"error","error":{"status":429,"message":"synthetic-private"}}\\n\'\n')
+            script.chmod(0o755)
+            request = ExecutionRequest('task', 'attempt', 'hello', Path(directory), 'model')
+            with self.assertRaises(RateLimitError) as error:
+                async for _ in OpenCodeAdapter(OpenCodeConfig(executable=str(script))).run(request):
+                    pass
+            self.assertNotIn('synthetic-private', str(error.exception))

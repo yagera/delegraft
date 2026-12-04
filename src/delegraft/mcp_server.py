@@ -6,6 +6,7 @@ from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 from delegraft.adapters.opencode import OpenCodeAdapter, OpenCodeConfig
 from delegraft.manager import TaskManager
+from delegraft.control import start_control, close_control
 from delegraft.profiles import ExecutionProfile, require_execution
 from delegraft.workspace import WorkspaceError
 
@@ -21,9 +22,13 @@ async def lifespan(_server):
     manager = TaskManager(state_dir, adapter, execution_allowed=True) if server_settings else TaskManager(state_dir, adapter)
     if server_settings:
         manager.execution_settings = server_settings
+    control = None
     try:
+        control = await start_control(state_dir, manager)
         yield {}
     finally:
+        if control is not None:
+            await close_control(*control)
         await manager.close()
         manager = None
 
@@ -151,6 +156,18 @@ async def cleanup_task(task_id: str) -> dict:
         return {'task_id': task_id, 'cleaned': True}
     except (ValueError, KeyError, WorkspaceError):
         return {'error': 'cleanup_refused'}
+
+
+@mcp.tool()
+async def retry_rate_limited_task(task_id: str, instruction: str) -> dict:
+    """Explicitly resume a rate-limited worker once with the same configured model."""
+    if manager is None:
+        return {'error': 'unavailable'}
+    try:
+        manager.retry_rate_limit(task_id, instruction)
+        return {'task_id': task_id, 'state': 'queued'}
+    except ValueError as exc:
+        return {'error': 'cannot_retry', 'message': str(exc)}
 
 def serve(settings=None):
     global server_settings

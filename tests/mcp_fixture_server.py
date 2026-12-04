@@ -1,4 +1,5 @@
 """Deterministic MCP integration fixture; not a production execution backend."""
+import asyncio
 import os
 import sys
 from pathlib import Path
@@ -8,6 +9,8 @@ import delegraft.mcp_server as server
 
 class FakeAdapter:
     async def run(self, request):
+        if os.environ.get('TEST_SLOW') == '1':
+            await asyncio.sleep(30)
         (request.workspace / 'answer.py').write_text('def answer():\n    return 42\n')
         yield AgentEvent('step_finish', {'type': 'step_finish', 'sessionID': 'fixture-session'})
 

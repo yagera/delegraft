@@ -7,11 +7,15 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from delegraft.core import AgentEvent, Capabilities, ExecutionRequest
+from delegraft.core import AgentEvent, Capabilities, ExecutionRequest, ProviderRateLimited
 
 
 class AdapterError(Exception):
     """The subprocess or its output could not be processed safely."""
+
+
+class RateLimitError(AdapterError, ProviderRateLimited):
+    """The provider explicitly reported a rate or free-tier limit."""
 
 
 def parse_event(line: bytes, max_bytes: int = 1024 * 1024) -> AgentEvent:
@@ -103,6 +107,9 @@ class OpenCodeAdapter:
                     event = parse_event(line, self.config.max_event_bytes)
                     yield event
                     if event.kind == 'error':
+                        error = event.raw.get('error')
+                        if isinstance(error, dict) and (error.get('status') == 429 or error.get('type') == 'provider.free-limit'):
+                            raise RateLimitError('Provider rate limit reported')
                         raise AdapterError('OpenCode reported an error event')
                 code = await process.wait()
                 if code:

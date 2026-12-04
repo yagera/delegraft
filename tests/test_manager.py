@@ -124,3 +124,114 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(PermissionError):
                 manager.submit(Path(directory), Path(directory), 'fix', 'model')
             await manager.close()
+
+    async def test_cancel_during_workspace_creation_waits_for_git(self):
+        import threading
+        from unittest.mock import patch
+        from delegraft.workspace import Workspace
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manager = TaskManager(root / 'state', FakeAdapter(), execution_allowed=True)
+            entered, release = threading.Event(), threading.Event()
+            def delayed(*_):
+                entered.set()
+                release.wait(5)
+                return Workspace(root, 'base')
+            with patch('delegraft.manager.create_workspace', side_effect=delayed):
+                task_id = manager.submit(root, root, 'fix', 'model')
+                for _ in range(100):
+                    if entered.is_set():
+                        break
+                    await asyncio.sleep(.01)
+                self.assertTrue(entered.is_set())
+                cancellation = asyncio.create_task(manager.cancel(task_id))
+                await asyncio.sleep(.05)
+                self.assertFalse(cancellation.done())
+                release.set()
+                await asyncio.wait_for(cancellation, 3)
+                self.assertEqual(manager.store.state(task_id), State.CANCELLED)
+                self.assertIsNotNone(manager.store.connection.execute('SELECT workspace FROM task_details WHERE task_id=?', (task_id,)).fetchone())
+            await manager.close()
+
+    async def test_cancel_verification_waits_for_thread_to_finish(self):
+        import threading
+        from unittest.mock import patch
+        from delegraft.verification import VerificationResult
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manager = TaskManager(root / 'state', FakeAdapter())
+            manager.store.create('verify-task')
+            manager.store.connection.execute('INSERT INTO task_details(task_id, workspace, base) VALUES (?, ?, ?)', ('verify-task', str(root), 'none'))
+            manager.store.move('verify-task', State.CREATED, State.QUEUED)
+            manager.store.move('verify-task', State.QUEUED, State.RUNNING)
+            manager.store.move('verify-task', State.RUNNING, State.VERIFICATION_PENDING)
+            entered, release = threading.Event(), threading.Event()
+            def delayed(*_):
+                entered.set()
+                release.wait(5)
+                return VerificationResult(('fake',), 0, b'', False, 0.1, False)
+            with patch.object(manager, 'diff', return_value=(b'patch', [])), patch('delegraft.manager.verify', side_effect=delayed):
+                task = asyncio.create_task(manager.verify_task('verify-task', ('fake',)))
+                for _ in range(100):
+                    if entered.is_set():
+                        break
+                    await asyncio.sleep(.01)
+                self.assertTrue(entered.is_set())
+                task.cancel()
+                await asyncio.sleep(.05)
+                self.assertFalse(task.done())
+                release.set()
+                with self.assertRaises(asyncio.CancelledError):
+                    await asyncio.wait_for(task, 3)
+                self.assertEqual(manager.store.state('verify-task'), State.INTERRUPTED)
+            await manager.close()
+
+    async def test_rate_limit_requires_explicit_same_model_retry(self):
+        from delegraft.core import Capabilities, ProviderRateLimited
+        class LimitedAdapter(FakeAdapter):
+            def __init__(self):
+                self.models = []
+            def capabilities(self):
+                return Capabilities(continuation=True)
+            async def run(self, request):
+                self.models.append(request.model)
+                yield AgentEvent('step_start', {'type': 'step_start', 'sessionID': 'session-test'})
+                if len(self.models) == 1:
+                    raise ProviderRateLimited()
+                (request.workspace / 'file').write_text('changed')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / 'repo'
+            repo.mkdir()
+            def git(*args):
+                subprocess.run(['git', '-C', str(repo), *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            git('init', '-q')
+            (repo / 'file').write_text('original')
+            git('add', 'file')
+            git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'initial')
+            adapter = LimitedAdapter()
+            manager = TaskManager(root / 'state', adapter, execution_allowed=True)
+            task_id = manager.submit(repo, root, 'fix', 'model-a')
+            await manager.running[task_id]
+            self.assertEqual(manager.result(task_id)['failure_kind'], 'rate_limited')
+            self.assertEqual(adapter.models, ['model-a'])
+            manager.retry_rate_limit(task_id, 'Continue the same task')
+            await manager.running[task_id]
+            self.assertEqual(adapter.models, ['model-a', 'model-a'])
+            self.assertEqual(manager.store.state(task_id), State.VERIFICATION_PENDING)
+            with self.assertRaises(ValueError):
+                manager.retry_rate_limit(task_id, 'again')
+            await manager.close()
+
+    async def test_restart_marks_running_interrupted_without_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manager = TaskManager(root / 'state', FakeAdapter(), execution_allowed=True)
+            manager.store.create('interrupted-task')
+            manager.store.move('interrupted-task', State.CREATED, State.QUEUED)
+            manager.store.move('interrupted-task', State.QUEUED, State.RUNNING)
+            await manager.close()
+            recovered = TaskManager(root / 'state', FakeAdapter(), execution_allowed=True)
+            self.assertEqual(recovered.store.state('interrupted-task'), State.INTERRUPTED)
+            self.assertEqual(recovered.running, {})
+            await recovered.close()
