@@ -1,0 +1,47 @@
+"""Experimental Linux-only, offline execution. Not an authenticated agent backend."""
+import shutil
+import sys
+from pathlib import Path
+
+from delegraft.verification import VerificationResult, verify
+from delegraft.cgroups import CgroupLease, CgroupUnavailable
+
+
+class IsolationUnavailable(Exception):
+    """The offline isolation prerequisites are not available."""
+
+
+def run_offline(workspace: Path, argv: tuple[str, ...], timeout: float = 30) -> VerificationResult:
+    """Run a system executable in an isolated offline mount and PID namespace.
+
+    This is not a provider-authenticated execution mode and does not implement
+    policy for external network access, resource quotas or credential transfer.
+    It requires a delegated cgroup v2 and fails closed if one is unavailable.
+    """
+    bwrap = shutil.which('bwrap')
+    if bwrap is None:
+        raise IsolationUnavailable('bubblewrap is unavailable')
+    workspace = workspace.resolve(strict=True)
+    if not workspace.is_dir() or not argv or not Path(argv[0]).is_absolute():
+        raise ValueError('Existing workspace and absolute executable are required')
+    executable = Path(argv[0]).resolve(strict=True)
+    if Path('/usr') not in executable.parents:
+        raise ValueError('Only executables under /usr are available')
+    mounts = []
+    for directory in ('/usr', '/lib', '/lib64'):
+        if Path(directory).exists():
+            mounts.extend(('--ro-bind', directory, directory))
+    command = (bwrap, '--unshare-all', '--die-with-parent', '--new-session',
+               *mounts, '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
+               '--tmpfs', '/home', '--bind', str(workspace), '/workspace', '--chdir', '/workspace',
+               '--clearenv', '--setenv', 'HOME', '/tmp', '--setenv', 'PATH', '/usr/bin:/bin',
+               '--', *argv)
+    try:
+        lease = CgroupLease.create()
+    except CgroupUnavailable as exc:
+        raise IsolationUnavailable('An owned cgroup v2 lease is required') from exc
+    try:
+        launcher = Path(__file__).with_name('_cgroup_exec.py')
+        return verify(workspace, (sys.executable, str(launcher), str(lease.path), *command), timeout=timeout)
+    finally:
+        lease.close()
