@@ -36,10 +36,15 @@ def main() -> None:
     serve_parser.add_argument('--trusted-local', action='store_true', help='Explicitly enable trusted local execution; not a sandbox')
     serve_parser.add_argument('--project', help='Single approved Git repository')
     serve_parser.add_argument('--worktrees', help='Existing directory outside the project')
+    serve_parser.add_argument('--config', help='Optional [agent] TOML config file')
     serve_parser.add_argument('--verifier', help='Trusted Python verifier outside the project')
-    serve_parser.add_argument('--opencode', default='opencode')
-    serve_parser.add_argument('--model', default='opencode/deepseek-v4.1-flash-free')
-    serve_parser.add_argument('--timeout', type=int, default=300)
+    serve_parser.add_argument('--verification-mode', choices=('command', 'blackbox'), default='command',
+                              help='command: trusted Python file; blackbox: isolated deterministic CLI cases')
+    serve_parser.add_argument('--blackbox-program', help='Workspace-relative Python program for blackbox verification')
+    serve_parser.add_argument('--blackbox-cases', help='Trusted JSON cases file outside the project')
+    serve_parser.add_argument('--opencode')
+    serve_parser.add_argument('--model')
+    serve_parser.add_argument('--timeout', type=int)
     for action in ('connect', 'disconnect'):
         connection = sub.add_parser(action, help=f'{action.title()} a selected client configuration')
         client_sub = connection.add_subparsers(dest='client', required=True)
@@ -100,13 +105,19 @@ def main() -> None:
         import sqlite3
         import sys
         from pathlib import Path
+        from delegraft.state import StateSecurityError, prepare_state_directory
         from delegraft.usage import summary
         from delegraft.security import require_no_known_secrets
         from delegraft.workspace import Workspace, changes, WorkspaceError
-        db = (Path(args.state_dir).resolve() / 'tasks.sqlite3')
-        if not db.is_file():
-            print('delegraft: state database does not exist', file=sys.stderr)
-            raise SystemExit(1)
+        try:
+            state_dir = prepare_state_directory(Path(args.state_dir), create=False)
+            db = state_dir / 'tasks.sqlite3'
+            if not db.is_file():
+                print('delegraft: state database does not exist', file=sys.stderr)
+                raise SystemExit(1)
+        except (StateSecurityError, OSError) as exc:
+            print(f'delegraft: {exc}', file=sys.stderr)
+            raise SystemExit(1) from exc
         try:
             with sqlite3.connect(db.as_uri() + '?mode=ro', uri=True) as conn:
                 if args.command == 'task' and args.task_command == 'list':
@@ -136,12 +147,14 @@ def main() -> None:
         import sys
         from pathlib import Path
         from delegraft.control import ControlError, cancel_task
+        from delegraft.state import StateSecurityError, prepare_state_directory
         try:
-            result = asyncio.run(cancel_task(Path(args.state_dir).resolve(strict=True), args.task_id))
+            state_dir = prepare_state_directory(Path(args.state_dir), create=False)
+            result = asyncio.run(cancel_task(state_dir, args.task_id))
             print(json.dumps(result))
             if 'error' in result:
                 raise SystemExit(1)
-        except (ControlError, OSError) as exc:
+        except (ControlError, OSError, StateSecurityError) as exc:
             print(f'delegraft: {exc}', file=sys.stderr)
             raise SystemExit(1) from exc
         return
@@ -153,12 +166,13 @@ def main() -> None:
         from delegraft.apply import apply, preview, rollback
         from delegraft.manager import TaskManager
         from delegraft.ownership import OwnershipError
+        from delegraft.state import StateSecurityError, prepare_state_directory
         from delegraft.workspace import WorkspaceError
         if args.reverse and not args.confirm:
             parser.error('--reverse requires --confirm')
         manager = None
         try:
-            state_dir = Path(args.state_dir).resolve(strict=True)
+            state_dir = prepare_state_directory(Path(args.state_dir), create=False)
             if not (state_dir / 'tasks.sqlite3').is_file():
                 raise ValueError('State database does not exist')
             manager = TaskManager(state_dir, OpenCodeAdapter())
@@ -185,20 +199,56 @@ def main() -> None:
         from pathlib import Path
         settings = None
         if args.trusted_local:
-            if not all((args.project, args.worktrees, args.verifier)) or args.timeout < 1:
-                parser.error('Trusted Local requires --project, --worktrees, --verifier and positive --timeout')
-            repo, root, verifier = (Path(value).resolve(strict=True) for value in (args.project, args.worktrees, args.verifier))
-            if not repo.is_dir() or not root.is_dir() or not verifier.is_file():
-                parser.error('Invalid project, worktree root or verifier')
-            if repo == root or repo in root.parents or repo == verifier or repo in verifier.parents:
-                parser.error('Worktrees and verifier must be outside the project')
-            if shutil.which(args.opencode) is None:
+            from delegraft.config import AgentConfig, load_agent
+            try:
+                config = load_agent(Path(args.config)) if args.config else AgentConfig()
+            except (OSError, ValueError) as exc:
+                parser.error(f'Invalid agent configuration: {exc}')
+            executable = args.opencode or config.executable
+            model = args.model or config.model
+            timeout = config.timeout_seconds if args.timeout is None else args.timeout
+            if not all((args.project, args.worktrees)) or timeout < 1:
+                parser.error('Trusted Local requires --project, --worktrees and positive --timeout')
+            repo, root = (Path(value).resolve(strict=True) for value in (args.project, args.worktrees))
+            if not repo.is_dir() or not root.is_dir():
+                parser.error('Invalid project or worktree root')
+            if repo == root or repo in root.parents:
+                parser.error('Worktrees must be outside the project')
+            if shutil.which(executable) is None:
                 parser.error('OpenCode executable not found')
+            settings = {'repo': repo, 'root': root, 'model': model, 'executable': executable,
+                        'timeout': timeout, 'verification_mode': args.verification_mode,
+                        'max_repair_rounds': config.max_repair_rounds}
+            if args.verification_mode == 'command':
+                if not args.verifier:
+                    parser.error('Command verification requires --verifier')
+                verifier = Path(args.verifier).resolve(strict=True)
+                if not verifier.is_file() or repo == verifier or repo in verifier.parents:
+                    parser.error('Verifier must be a file outside the project')
+                settings['verification'] = (sys.executable, '-I', str(verifier))
+            else:
+                if not args.blackbox_program or not args.blackbox_cases:
+                    parser.error('Blackbox verification requires --blackbox-program and --blackbox-cases')
+                cases_file = Path(args.blackbox_cases).resolve(strict=True)
+                if not cases_file.is_file():
+                    parser.error('Blackbox cases must be a regular file')
+                if repo == cases_file or repo in cases_file.parents:
+                    parser.error('Blackbox cases must be outside the project')
+                if root == cases_file or root in cases_file.parents:
+                    parser.error('Blackbox cases must be outside the worktree root')
+                program = Path(args.blackbox_program)
+                if program.is_absolute() or '..' in program.parts or not program.parts:
+                    parser.error('Blackbox program must be a relative workspace path')
+                from delegraft.verification import load_blackbox_cases
+                try:
+                    cases = load_blackbox_cases(cases_file)
+                except (OSError, ValueError) as exc:
+                    parser.error(f'Invalid blackbox cases: {exc}')
+                settings['blackbox_program'] = args.blackbox_program
+                settings['blackbox_cases'] = cases
             print('WARNING: Trusted Local runs the agent with your user permissions; it is not an OS sandbox.', file=sys.stderr)
-            settings = {'repo': repo, 'root': root, 'model': args.model, 'executable': args.opencode,
-                        'timeout': args.timeout, 'verification': (sys.executable, '-I', str(verifier))}
-        elif any((args.project, args.worktrees, args.verifier)):
-            parser.error('Project, worktrees and verifier require --trusted-local')
+        elif any((args.project, args.worktrees, args.verifier, args.blackbox_program, args.blackbox_cases)):
+            parser.error('Project, worktrees and verification options require --trusted-local')
         serve(settings)
         return
     if args.command == 'doctor':

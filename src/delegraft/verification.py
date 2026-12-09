@@ -1,5 +1,7 @@
 """Run explicit, trusted verification commands; never parse commands from agent output."""
+import json
 import os
+import stat
 import signal
 import subprocess
 import threading
@@ -60,8 +62,33 @@ def verify(workspace: Path, argv: tuple[str, ...], timeout: float = 60,
                               truncated, time.monotonic() - start, timed_out)
 
 
+def load_blackbox_cases(path: Path) -> tuple[tuple[tuple[str, ...], bytes], ...]:
+    """Load operator-supplied deterministic cases from a small JSON file."""
+    if path.is_symlink():
+        raise ValueError('Cases file must not be a symlink')
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 * 1024:
+        raise ValueError('Cases file must be a bounded regular file')
+    try:
+        document = json.loads(path.read_bytes())
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError('Cases file is not valid JSON') from exc
+    if not isinstance(document, list) or not 1 <= len(document) <= 100:
+        raise ValueError('Cases file must contain one to one hundred cases')
+    cases = []
+    for item in document:
+        if not isinstance(item, dict) or set(item) != {'args', 'stdout'}:
+            raise ValueError('Each case must contain exactly args and stdout')
+        args = item['args']
+        stdout = item['stdout']
+        if not isinstance(args, list) or not isinstance(stdout, str):
+            raise ValueError('Case args must be a list and stdout a string')
+        cases.append((tuple(args), stdout.encode('utf-8')))
+    return tuple(cases)
+
+
 def verify_blackbox(workspace: Path, program: str, cases: tuple[tuple[tuple[str, ...], bytes], ...],
-                    timeout: float = 10) -> VerificationResult:
+                    timeout: float = 10, *, state_dir: Path | None = None) -> VerificationResult:
     """Compare a Python CLI's output against trusted cases outside the child.
 
     The child cannot decide pass/fail: it supplies only output and an exit status.
@@ -86,7 +113,7 @@ def verify_blackbox(workspace: Path, program: str, cases: tuple[tuple[tuple[str,
                 or not isinstance(expected, bytes) or len(expected) > 65536):
             raise ValueError('Invalid test case')
         command = ('/usr/bin/python3', '-I', '-S', '/workspace/' + relative.as_posix(), *args)
-        result = _run_offline(root, command, timeout, state_dir=None, readonly_workspace=True)
+        result = _run_offline(root, command, timeout, state_dir=state_dir, readonly_workspace=True)
         if result.timed_out or result.truncated or result.exit_code != 0 or result.output != expected:
             return VerificationResult((), 1, b'Black-box verification failed', False,
                                       time.monotonic() - start, result.timed_out)

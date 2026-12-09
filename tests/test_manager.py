@@ -40,8 +40,9 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             await manager.running[task_id]
             self.assertEqual(manager.store.state(task_id), State.VERIFICATION_PENDING)
             self.assertEqual(manager.result(task_id)['session_id'], 'session-test')
-            self.assertEqual(manager.result(task_id)['provider_usage']['input'], 42)
-            self.assertEqual(manager.result(task_id)['provider_usage']['reported_cost'], 0)
+            self.assertEqual(manager.result(task_id)['provider_usage_last_step']['input'], 42)
+            self.assertEqual(manager.result(task_id)['provider_usage_last_step']['reported_cost'], 0)
+            self.assertFalse(manager.result(task_id)['usage_observation']['complete'])
             self.assertNotIn('secret-test-value', str(manager.store.events(task_id)))
             self.assertEqual((repo / 'file').read_text(), 'original')
             diff, files = manager.diff(task_id)
@@ -123,6 +124,34 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             manager = TaskManager(Path(directory), FakeAdapter())
             with self.assertRaises(PermissionError):
                 manager.submit(Path(directory), Path(directory), 'fix', 'model')
+            await manager.close()
+
+    async def test_explicit_profile_is_required_for_trusted_local(self):
+        from delegraft.profiles import ExecutionProfile
+        with tempfile.TemporaryDirectory() as directory:
+            manager = TaskManager(
+                Path(directory), FakeAdapter(),
+                profile=ExecutionProfile.TRUSTED_LOCAL,
+                project_allowed=True,
+                trusted_local_consent=False,
+            )
+            self.assertFalse(manager.execution_allowed)
+            with self.assertRaises(PermissionError):
+                manager.submit(Path(directory), Path(directory), 'fix', 'model')
+            await manager.close()
+
+    async def test_agent_config_limits_repair_rounds(self):
+        from delegraft.profiles import ExecutionProfile
+        with tempfile.TemporaryDirectory() as directory:
+            manager = TaskManager(
+                Path(directory), FakeAdapter(),
+                profile=ExecutionProfile.TRUSTED_LOCAL,
+                project_allowed=True,
+                trusted_local_consent=True,
+                max_repair_rounds=0,
+            )
+            self.assertTrue(manager.execution_allowed)
+            self.assertEqual(manager.max_repair_rounds, 0)
             await manager.close()
 
     async def test_cancel_during_workspace_creation_waits_for_git(self):
@@ -300,5 +329,61 @@ class BlackboxManagerTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(manager.result('task')['state'], 'review_pending')
                     manager.review('task', 'accept')
                     self.assertEqual(manager.result('task')['review'], 'accept')
+            finally:
+                await manager.close()
+
+    async def test_blackbox_is_fail_closed_without_isolation(self):
+        from unittest.mock import patch
+        from delegraft.cgroups import CgroupUnavailable
+        from delegraft.isolation import IsolationUnavailable
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'program.py').write_text("print('correct')\n")
+            manager = TaskManager(root / 'state', FakeAdapter())
+            try:
+                manager.store.create('task')
+                manager.store.connection.execute('INSERT INTO task_details(task_id, workspace, base) VALUES (?, ?, ?)', ('task', str(root), 'none'))
+                manager.store.move('task', State.CREATED, State.QUEUED)
+                manager.store.move('task', State.QUEUED, State.RUNNING)
+                manager.store.move('task', State.RUNNING, State.VERIFICATION_PENDING)
+                with patch.object(manager, 'diff', return_value=(b'fixed patch', [])), \
+                        patch('delegraft.isolation.CgroupLease.create', side_effect=CgroupUnavailable('unavailable')):
+                    with self.assertRaises(IsolationUnavailable):
+                        await manager.verify_task('task', (), blackbox=('program.py', (((), b'correct\n'),)))
+                self.assertEqual(manager.result('task')['state'], 'interrupted')
+            finally:
+                await manager.close()
+
+    async def test_blackbox_result_is_bound_to_workspace_digest(self):
+        from delegraft.isolation import IsolationUnavailable
+
+        class WriteProgram(FakeAdapter):
+            async def run(self, request):
+                (request.workspace / 'program.py').write_text("print('correct')\n")
+                yield AgentEvent('text', {'type': 'text'})
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / 'repo'
+            repo.mkdir()
+            def git(*args):
+                subprocess.run(['git', '-C', str(repo), *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            git('init', '-q')
+            (repo / 'file').write_text('original')
+            git('add', 'file')
+            git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'initial')
+            manager = TaskManager(root / 'state', WriteProgram(), execution_allowed=True)
+            try:
+                task = manager.submit(repo, root, 'write program', 'model')
+                await manager.running[task]
+                try:
+                    await manager.verify_task(task, (), blackbox=('program.py', (((), b'correct\n'),)))
+                except IsolationUnavailable as exc:
+                    self.skipTest(str(exc))
+                workspace = Path(manager.store.connection.execute(
+                    'SELECT workspace FROM task_details WHERE task_id=?', (task,)).fetchone()[0])
+                (workspace / 'program.py').write_text("print('tampered')\n")
+                with self.assertRaises(ValueError):
+                    manager.review(task, 'accept')
             finally:
                 await manager.close()

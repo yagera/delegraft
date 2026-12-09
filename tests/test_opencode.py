@@ -96,6 +96,64 @@ class SubprocessTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await asyncio.wait_for(task, 3)
 
+class ContainmentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_worker_runs_inside_owned_cgroup_and_lease_is_removed(self):
+        from delegraft.adapters.opencode import AdapterError
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / 'state'
+            state.mkdir(mode=0o700)
+            script = root / 'fake'
+            script.write_text('#!/bin/sh\ncat /proc/self/cgroup > cgroup.txt\n'
+                              'printf \'{"type":"text"}\\n\'\n')
+            script.chmod(0o755)
+            adapter = OpenCodeAdapter(OpenCodeConfig(
+                executable=str(script), contain=True, state_dir=state))
+            request = ExecutionRequest('task', 'attempt', 'hello', root, 'model')
+            try:
+                events = [event.kind async for event in adapter.run(request)]
+            except AdapterError as exc:
+                self.skipTest(str(exc))
+            self.assertEqual(events, ['text'])
+            self.assertIn('delegraft-', (root / 'cgroup.txt').read_text())
+            self.assertEqual(list((state / 'cgroup-leases').iterdir()), [])
+
+    async def test_cancellation_kills_detached_child_inside_cgroup(self):
+        import asyncio
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / 'state'
+            state.mkdir(mode=0o700)
+            script = root / 'fake'
+            script.write_text('#!/bin/sh\nsetsid sleep 30 & echo $! > child.pid\nwait\n')
+            script.chmod(0o755)
+            adapter = OpenCodeAdapter(OpenCodeConfig(
+                executable=str(script), contain=True, state_dir=state))
+            request = ExecutionRequest('task', 'attempt', 'hello', root, 'model')
+
+            async def consume():
+                async for _ in adapter.run(request):
+                    pass
+
+            task = asyncio.create_task(consume())
+            pid_file = root / 'child.pid'
+            for _ in range(100):
+                if pid_file.exists():
+                    break
+                await asyncio.sleep(.01)
+            self.assertTrue(pid_file.exists())
+            pid = int(pid_file.read_text())
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            procstat = Path(f'/proc/{pid}/stat')
+            for _ in range(100):
+                if not procstat.exists() or procstat.read_text().split()[2] == 'Z':
+                    break
+                await asyncio.sleep(.01)
+            self.assertTrue(not procstat.exists() or procstat.read_text().split()[2] == 'Z')
+
+
 class DoctorTests(unittest.TestCase):
     def test_explicit_executable_and_missing(self):
         from delegraft.cli import inspect_client

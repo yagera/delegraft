@@ -9,6 +9,8 @@ import tomllib
 import uuid
 from pathlib import Path
 
+from delegraft.state import StateSecurityError, prepare_state_directory
+
 
 class ConnectionError(ValueError):
     """The selected configuration cannot be edited without risking user data."""
@@ -104,9 +106,10 @@ def connect(path: Path, executable: Path, state_dir: Path, *, confirm: bool = Fa
         raise ConnectionError('Executable and state directory must be absolute')
     if not executable.is_file() or not os.access(executable, os.X_OK):
         raise ConnectionError('Delegraft executable is not executable')
-    state = state_dir.stat()
-    if not stat.S_ISDIR(state.st_mode) or state.st_uid != os.geteuid() or state.st_mode & 0o077:
-        raise ConnectionError('State directory must be owned and private')
+    try:
+        prepare_state_directory(state_dir, create=False)
+    except (StateSecurityError, OSError) as exc:
+        raise ConnectionError('State directory must be owned and private') from exc
     body = ('[mcp_servers.delegraft]\ncommand = ' + json.dumps(str(executable)) +
             '\nargs = ["mcp", "serve"]\nenv = { DELEGRAFT_STATE_DIR = ' + json.dumps(str(state_dir)) + ' }\n')
     block = _BEGIN + hashlib.sha256(body.encode()).hexdigest() + '\n' + body + _END

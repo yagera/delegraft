@@ -30,6 +30,36 @@ class UsageTests(unittest.TestCase):
         record_step(c, "task", "second", {"tokens": {"input": 100}})
         self.assertIsNone(summary(c, "task")["observed_step_sums"]["input"])
 
+    def test_last_step_and_aggregate_are_distinct(self):
+        c = sqlite3.connect(":memory:")
+        c.execute(
+            "CREATE TABLE usage_steps (task_id TEXT, attempt_id TEXT, event_key TEXT, identified INTEGER, usage TEXT, UNIQUE(task_id, event_key))"
+        )
+        record_step(
+            c, "task", "attempt-1", {"id": "one", "tokens": {"input": 10, "output": 2}}
+        )
+        record_step(
+            c, "task", "attempt-2", {"id": "two", "tokens": {"input": 20, "output": 3}}
+        )
+        report = summary(c, "task")
+        self.assertEqual(report["last_step_usage"], {"input": 20, "output": 3})
+        self.assertEqual(report["aggregate"]["input"]["value"], 30)
+        self.assertEqual(report["aggregate"]["output"]["value"], 5)
+        self.assertEqual(report["observed_attempts"], 2)
+        self.assertFalse(report["complete"])
+
+    def test_unknown_values_are_not_reported_as_zero(self):
+        c = sqlite3.connect(":memory:")
+        c.execute(
+            "CREATE TABLE usage_steps (task_id TEXT, attempt_id TEXT, event_key TEXT, identified INTEGER, usage TEXT, UNIQUE(task_id, event_key))"
+        )
+        record_step(c, "task", "attempt", {"id": "one", "tokens": {"input": 10}})
+        report = summary(c, "task")
+        self.assertEqual(report["aggregate"]["input"]["value"], 10)
+        self.assertIsNone(report["aggregate"]["output"]["value"])
+        self.assertIsNone(report["aggregate"]["estimated_cost"]["value"])
+        self.assertIn("output", report["unknown"])
+
     def test_provider_identifiers_are_not_stored_raw(self):
         c = sqlite3.connect(":memory:")
         c.execute(

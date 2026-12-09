@@ -2,11 +2,14 @@
 import asyncio
 import json
 import os
+import shutil
 import signal
+import sys
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from delegraft.cgroups import CgroupLease, CgroupUnavailable
 from delegraft.core import AgentEvent, Capabilities, ExecutionRequest, ProviderRateLimited
 
 
@@ -40,10 +43,14 @@ class OpenCodeConfig:
     timeout_seconds: float = 300
     max_event_bytes: int = 1024 * 1024
     max_output_bytes: int = 8 * 1024 * 1024
+    state_dir: Path | None = None
+    contain: bool = False
 
     def __post_init__(self) -> None:
         if self.timeout_seconds <= 0 or self.max_event_bytes < 1 or self.max_output_bytes < 1:
             raise ValueError("Limits must be positive")
+        if self.contain and self.state_dir is None:
+            raise ValueError("Containment requires a state directory")
 
 
 async def _terminate(process: asyncio.subprocess.Process) -> None:
@@ -78,18 +85,36 @@ class OpenCodeAdapter:
                 or request.prompt.startswith("-")
                 or (request.session_id is not None and (not request.session_id or request.session_id.startswith("-")))):
             raise AdapterError("Model and a non-option prompt are required")
-        args = [self.config.executable]
+        executable = self.config.executable
+        lease = None
+        if self.config.contain:
+            resolved = shutil.which(executable)
+            if resolved is None:
+                raise AdapterError("Contained executable was not found")
+            try:
+                lease = CgroupLease.create(self.config.state_dir)
+            except CgroupUnavailable as exc:
+                raise AdapterError("Worker containment is unavailable") from exc
+            launcher = Path(__file__).resolve().parents[1] / '_cgroup_exec.py'
+            args = [sys.executable, '-I', '-S', str(launcher), str(lease.path), resolved]
+        else:
+            args = [executable]
         if self.config.standalone:
             args.append("--standalone")
         args += ["run", "--model", request.model, "--format", "json"]
         if request.session_id:
             args += ["--session", request.session_id]
         args.append(request.prompt)
-        process = await asyncio.create_subprocess_exec(
-            *args, cwd=workspace, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL, start_new_session=True,
-            limit=self.config.max_event_bytes + 1,
-        )
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *args, cwd=workspace, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL, start_new_session=True,
+                limit=self.config.max_event_bytes + 1,
+            )
+        except BaseException:
+            if lease is not None:
+                lease.close()
+            raise
         assert process.stdout is not None
         total = 0
         try:
@@ -115,4 +140,8 @@ class OpenCodeAdapter:
                 if code:
                     raise AdapterError(f"OpenCode exited with status {code}")
         finally:
-            await _terminate(process)
+            try:
+                await _terminate(process)
+            finally:
+                if lease is not None:
+                    lease.close()

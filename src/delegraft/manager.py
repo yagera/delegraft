@@ -7,22 +7,49 @@ import re
 import uuid
 from pathlib import Path
 
+from delegraft.cgroups import recover_leases
 from delegraft.core import AgentEvent, ExecutionRequest, ProviderRateLimited, State
 from delegraft.ownership import OwnerLock
+from delegraft.profiles import ExecutionProfile, require_execution
 from delegraft.storage import Store
 from delegraft.workspace import Workspace, changes, create_workspace, remove_workspace
 from delegraft.verification import verify, verify_blackbox
 from delegraft.usage import record_step, summary
 from delegraft.security import require_no_known_secrets
+from delegraft.state import prepare_database, prepare_state_directory, secure_state_files
 
 
 class TaskManager:
-    def __init__(self, state_dir: Path, adapter, *, execution_allowed: bool = False):
-        state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.lock = OwnerLock(state_dir / 'owner.lock')
+    def __init__(self, state_dir: Path, adapter, *, execution_allowed: bool = False,
+                 profile: ExecutionProfile | None = None, project_allowed: bool = False,
+                 backend_verified: bool = False, native_consent: bool = False,
+                 client_policy_verified: bool = False, trusted_local_consent: bool = False,
+                 max_repair_rounds: int = 3):
+        if profile is None:
+            # Compatibility for callers that still pass only the legacy boolean.
+            # Production callers select an explicit profile and policy context.
+            if execution_allowed:
+                profile = ExecutionProfile.TRUSTED_LOCAL
+                project_allowed = True
+                trusted_local_consent = True
+            else:
+                profile = ExecutionProfile.OBSERVE
+        if type(max_repair_rounds) is not int or not 0 <= max_repair_rounds <= 10:
+            raise ValueError('max_repair_rounds must be between 0 and 10')
+        self.profile = profile
+        self.project_allowed = project_allowed
+        self.backend_verified = backend_verified
+        self.native_consent = native_consent
+        self.client_policy_verified = client_policy_verified
+        self.trusted_local_consent = trusted_local_consent
+        self.max_repair_rounds = max_repair_rounds
+        self.state_dir = prepare_state_directory(state_dir)
+        self.lock = OwnerLock(self.state_dir / 'owner.lock')
         self.lock.acquire()
         try:
-            self.store = Store(state_dir / 'tasks.sqlite3')
+            recover_leases(self.state_dir)
+            database = prepare_database(self.state_dir)
+            self.store = Store(database)
             self.store.connection.execute("CREATE TABLE IF NOT EXISTS task_details (task_id TEXT PRIMARY KEY REFERENCES tasks(id), workspace TEXT, base TEXT, verification_exit INTEGER, verification_timed_out INTEGER, review TEXT)")
             columns = {row[1] for row in self.store.connection.execute('PRAGMA table_info(task_details)')}
             if 'session_id' not in columns:
@@ -33,17 +60,36 @@ class TaskManager:
             self.store.connection.execute('CREATE TABLE IF NOT EXISTS usage_steps (task_id TEXT NOT NULL, attempt_id TEXT NOT NULL, event_key TEXT NOT NULL, identified INTEGER NOT NULL, usage TEXT NOT NULL, UNIQUE(task_id, event_key))')
             self.store.connection.execute('CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, duration REAL)')
             self.store.recover()
+            secure_state_files(self.state_dir)
         except BaseException:
+            if hasattr(self, 'store'):
+                self.store.close()
             self.lock.close()
             raise
         self.adapter = adapter
-        self.execution_allowed = execution_allowed
+        self.execution_allowed = self._policy_allows_execution()
         self.running: dict[str, asyncio.Task] = {}
         self.pending_approvals: dict[str, dict] = {}
 
+    def _policy_allows_execution(self) -> bool:
+        try:
+            self._require_execution()
+        except PermissionError:
+            return False
+        return True
+
+    def _require_execution(self) -> None:
+        require_execution(
+            self.profile,
+            backend_verified=self.backend_verified,
+            project_allowed=self.project_allowed,
+            native_consent=self.native_consent,
+            client_policy_verified=self.client_policy_verified,
+            trusted_local_consent=self.trusted_local_consent,
+        )
+
     def submit(self, repo: Path, root: Path, prompt: str, model: str) -> str:
-        if not self.execution_allowed:
-            raise PermissionError('Worker execution disabled: isolation is not verified')
+        self._require_execution()
         if self.running:
             raise ValueError('Only one task may run at a time')
         if not prompt or len(prompt) > 16000:
@@ -168,9 +214,19 @@ class TaskManager:
     def result(self, task_id: str) -> dict:
         state = self.store.state(task_id)
         row = self.store.connection.execute('SELECT verification_exit, verification_timed_out, review, session_id, model, usage, duration, verification_duration, failure_kind FROM task_details WHERE task_id=?', (task_id,)).fetchone()
+        usage = summary(self.store.connection, task_id)
         return {'task_id': task_id, 'state': state.value, 'verification_exit': row[0] if row else None,
                 'verification_timed_out': bool(row[1]) if row and row[1] is not None else None,
-                'review': row[2] if row else None, 'session_id': row[3] if row else None, 'model': row[4] if row else None, 'provider_usage': json.loads(row[5]) if row and row[5] else None, 'duration_seconds': row[6] if row else None, 'verification_duration_seconds': row[7] if row else None, 'failure_kind': row[8] if row else None, 'attempt_count': self.store.connection.execute('SELECT count(*) FROM attempts WHERE task_id=?', (task_id,)).fetchone()[0] or None, 'usage_observation': summary(self.store.connection, task_id), 'observed_tool_events': self.store.connection.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='tool_use'", (task_id,)).fetchone()[0] or None, 'total_attempt_duration_seconds': self.store.connection.execute('SELECT CASE WHEN count(*)=count(duration) THEN sum(duration) ELSE NULL END FROM attempts WHERE task_id=?', (task_id,)).fetchone()[0]}
+                'review': row[2] if row else None, 'session_id': row[3] if row else None, 'model': row[4] if row else None,
+                'provider_usage_last_step': json.loads(row[5]) if row and row[5] else None,
+                'provider_usage_aggregate': usage['aggregate'],
+                'provider_usage_unknown': usage['unknown'],
+                'duration_seconds': row[6] if row else None, 'verification_duration_seconds': row[7] if row else None,
+                'failure_kind': row[8] if row else None,
+                'attempt_count': self.store.connection.execute('SELECT count(*) FROM attempts WHERE task_id=?', (task_id,)).fetchone()[0] or None,
+                'usage_observation': usage,
+                'observed_tool_events': self.store.connection.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='tool_use'", (task_id,)).fetchone()[0] or None,
+                'total_attempt_duration_seconds': self.store.connection.execute('SELECT CASE WHEN count(*)=count(duration) THEN sum(duration) ELSE NULL END FROM attempts WHERE task_id=?', (task_id,)).fetchone()[0]}
 
     def diff(self, task_id: str) -> tuple[bytes, list[str]]:
         row = self.store.connection.execute('SELECT workspace,base FROM task_details WHERE task_id=?', (task_id,)).fetchone()
@@ -192,7 +248,9 @@ class TaskManager:
                 operation = asyncio.to_thread(verify, Path(row[0]), trusted_command)
             else:
                 program, cases = blackbox
-                operation = asyncio.to_thread(verify_blackbox, Path(row[0]), program, cases)
+                operation = asyncio.to_thread(
+                    verify_blackbox, Path(row[0]), program, cases, state_dir=self.state_dir
+                )
             verification = asyncio.create_task(operation)
             try:
                 outcome = await asyncio.shield(verification)
@@ -236,9 +294,10 @@ class TaskManager:
             self.store.connection.execute('ROLLBACK')
             raise
 
-    def continue_task(self, task_id: str, feedback: str, max_rounds: int = 3):
-        if not self.execution_allowed:
-            raise PermissionError('Execution is disabled')
+    def continue_task(self, task_id: str, feedback: str, max_rounds: int | None = None):
+        self._require_execution()
+        if max_rounds is None:
+            max_rounds = self.max_repair_rounds
         if self.running:
             raise ValueError('Only one task may run at a time')
         if not feedback or len(feedback) > 16000:
@@ -269,7 +328,11 @@ class TaskManager:
 
     def retry_rate_limit(self, task_id: str, instruction: str):
         """Explicitly retry one rate-limited session with the same model; never automatic."""
-        if not self.execution_allowed or self.running:
+        try:
+            self._require_execution()
+        except PermissionError as exc:
+            raise ValueError('Execution disabled or another task is running') from exc
+        if self.running:
             raise ValueError('Execution disabled or another task is running')
         if not instruction or len(instruction) > 16000 or not self.adapter.capabilities().continuation:
             raise ValueError('A continuation instruction and capability are required')

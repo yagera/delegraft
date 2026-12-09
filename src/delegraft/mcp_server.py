@@ -7,6 +7,8 @@ from mcp.server.fastmcp import FastMCP
 from delegraft.adapters.opencode import OpenCodeAdapter, OpenCodeConfig
 from delegraft.manager import TaskManager
 from delegraft.control import start_control, close_control
+from delegraft.isolation import IsolationUnavailable
+from delegraft.profiles import ExecutionProfile
 from delegraft.workspace import WorkspaceError
 
 manager: TaskManager | None = None
@@ -17,10 +19,24 @@ server_settings = None
 async def lifespan(_server):
     global manager
     state_dir = Path(os.environ.get('DELEGRAFT_STATE_DIR', str(Path.home() / '.local/state/delegraft')))
-    adapter = OpenCodeAdapter(OpenCodeConfig(executable=server_settings['executable'], timeout_seconds=server_settings['timeout'], standalone=True)) if server_settings else OpenCodeAdapter()
-    manager = TaskManager(state_dir, adapter, execution_allowed=True) if server_settings else TaskManager(state_dir, adapter)
+    adapter = OpenCodeAdapter(OpenCodeConfig(
+        executable=server_settings['executable'],
+        timeout_seconds=server_settings['timeout'],
+        standalone=True,
+        state_dir=state_dir,
+        contain=True,
+    )) if server_settings else OpenCodeAdapter()
     if server_settings:
+        manager = TaskManager(
+            state_dir, adapter,
+            profile=ExecutionProfile.TRUSTED_LOCAL,
+            project_allowed=True,
+            trusted_local_consent=True,
+            max_repair_rounds=server_settings.get('max_repair_rounds', 3),
+        )
         manager.execution_settings = server_settings
+    else:
+        manager = TaskManager(state_dir, adapter)
     control = None
     try:
         control = await start_control(state_dir, manager)
@@ -39,7 +55,8 @@ mcp = FastMCP('Delegraft', lifespan=lifespan)
 def list_agents() -> dict:
     """List configured experimental agents and execution availability."""
     enabled = bool(manager and manager.execution_allowed)
-    return {'profile': 'trusted_local' if enabled else 'observe', 'agents': [{'id': 'opencode', 'transport': 'cli-jsonl', 'execution_enabled': enabled}]}
+    return {'profile': manager.profile.value if manager else 'observe',
+            'agents': [{'id': 'opencode', 'transport': 'cli-jsonl', 'execution_enabled': enabled}]}
 
 
 @mcp.tool()
@@ -123,11 +140,21 @@ async def verify_task(task_id: str) -> dict:
     if manager is None:
         return {'error': 'unavailable'}
     settings = getattr(manager, 'execution_settings', None)
-    if settings is None or not settings.get('verification'):
-        return {'error': 'policy_denied', 'message': 'No trusted verification command configured'}
+    if settings is None:
+        return {'error': 'policy_denied', 'message': 'No trusted verification configured'}
     try:
-        await manager.verify_task(task_id, settings['verification'])
+        if settings.get('verification_mode') == 'blackbox':
+            await manager.verify_task(
+                task_id, (),
+                blackbox=(settings['blackbox_program'], settings['blackbox_cases']),
+            )
+        elif settings.get('verification'):
+            await manager.verify_task(task_id, settings['verification'])
+        else:
+            return {'error': 'policy_denied', 'message': 'No trusted verification configured'}
         return manager.result(task_id)
+    except IsolationUnavailable:
+        return {'error': 'verification_unavailable'}
     except (KeyError, ValueError):
         return {'error': 'invalid_state_or_task'}
 
