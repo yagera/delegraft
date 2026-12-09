@@ -37,7 +37,7 @@ class TrustedCliTests(unittest.TestCase):
                 main()
             settings = serve.call_args.args[0]
             self.assertEqual(settings["repo"].resolve(), repo.resolve())
-            self.assertEqual(settings["verification"][-1], str(verifier))
+            self.assertEqual(settings["verification"][-1], str(verifier.resolve()))
 
     def test_no_opt_in_defaults_to_observe(self):
         with (
