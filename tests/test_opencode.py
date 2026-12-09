@@ -97,6 +97,15 @@ class SubprocessTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(task, 3)
 
 class ContainmentTests(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        from delegraft.cgroups import CgroupLease, CgroupUnavailable
+        try:
+            lease = CgroupLease.create()
+        except CgroupUnavailable as exc:
+            raise unittest.SkipTest(str(exc)) from exc
+        lease.close()
+
     async def test_worker_runs_inside_owned_cgroup_and_lease_is_removed(self):
         from delegraft.adapters.opencode import AdapterError
         with tempfile.TemporaryDirectory() as directory:
