@@ -201,8 +201,11 @@ class EgressBrokerTests(unittest.TestCase):
             client.settimeout(5)
             try:
                 client.connect(str(self.state / "egress.sock"))
-                client.sendall(request)
-                response = client.recv(1024)
+                try:
+                    client.sendall(request)
+                    response = client.recv(1024)
+                except BrokenPipeError:
+                    response = b""
                 self.assertTrue(
                     response == b"" or b"502" in response or b"400" in response
                 )
