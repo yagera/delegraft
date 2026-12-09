@@ -1,5 +1,6 @@
 """Experimental Linux-only, offline execution. Not an authenticated agent backend."""
 import shutil
+import sys
 from pathlib import Path
 
 from delegraft.verification import VerificationResult, verify
@@ -39,6 +40,8 @@ def verify_offline(workspace: Path, verifier: Path, timeout: float = 30, *, stat
 def _run_offline(workspace: Path, argv: tuple[str, ...], timeout: float, *,
                  state_dir: Path | None, verifier: Path | None = None,
                  readonly_workspace: bool = False) -> VerificationResult:
+    if not sys.platform.startswith('linux'):
+        raise IsolationUnavailable('The offline sandbox is Linux-only')
     bwrap = shutil.which('bwrap')
     if bwrap is None:
         raise IsolationUnavailable('bubblewrap is unavailable')

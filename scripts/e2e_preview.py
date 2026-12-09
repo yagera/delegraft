@@ -34,7 +34,7 @@ def make_repo(root: Path) -> Path:
 
 
 def make_fake_opencode(root: Path) -> Path:
-    path = root / 'fake-opencode'
+    path = root / 'fake-opencode.py'
     path.write_text('''#!/usr/bin/env python3
 import json, pathlib, sys
 args = sys.argv[1:]

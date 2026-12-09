@@ -1,13 +1,15 @@
 """Private state-directory and file hardening.
 
 The state directory stores task metadata, provider session handles and usage
-observations. It is not a general-purpose data store. This module deliberately
-fails closed when ownership, permissions or path integrity cannot be verified.
+observations. Platform-specific ownership, ACL and reparse-point handling lives
+behind the platform filesystem backend; this module fails closed.
 """
 
 import os
-import stat
 from pathlib import Path
+
+from delegraft.platform.contracts import PlatformSecurityError
+from delegraft.platform.factory import get_file_security
 
 
 class StateSecurityError(ValueError):
@@ -21,48 +23,19 @@ def _absolute(path: Path) -> Path:
     return path
 
 
-def _check_directory(path: Path, *, create: bool) -> Path:
-    path = _absolute(path)
-    if path.is_symlink():
-        raise StateSecurityError("State directory must not be a symlink")
-    if not path.exists():
-        if not create:
-            raise StateSecurityError("State directory does not exist")
-        path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    info = path.lstat()
-    if not stat.S_ISDIR(info.st_mode):
-        raise StateSecurityError("State path must be a directory")
-    if info.st_uid != os.geteuid():
-        raise StateSecurityError("State directory must be owned by this user")
-    if info.st_mode & 0o077:
-        raise StateSecurityError(
-            "State directory must not be group or world accessible"
-        )
-    return path
-
-
 def prepare_state_directory(path: Path, *, create: bool = True) -> Path:
     """Validate and optionally create a private, owned state directory."""
-    return _check_directory(path, create=create)
-
-
-def secure_state_file(path: Path, *, mode: int = 0o600) -> None:
-    """Ensure a regular state file is owned by the current user and private.
-
-    Existing symlinks are rejected rather than followed. ``chmod`` is applied
-    without changing the process umask.
-    """
-    if path.is_symlink():
-        raise StateSecurityError("State file must not be a symlink")
     try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return
-    if not stat.S_ISREG(info.st_mode):
-        raise StateSecurityError("State file must be a regular file")
-    if info.st_uid != os.geteuid():
-        raise StateSecurityError("State file must be owned by this user")
-    os.chmod(path, mode, follow_symlinks=False)
+        return get_file_security().prepare_directory(_absolute(path), create=create)
+    except PlatformSecurityError as exc:
+        raise StateSecurityError(str(exc)) from exc
+
+
+def secure_state_file(path: Path) -> None:
+    try:
+        get_file_security().secure_file(path)
+    except PlatformSecurityError as exc:
+        raise StateSecurityError(str(exc)) from exc
 
 
 def prepare_database(state_dir: Path) -> Path:
@@ -72,9 +45,9 @@ def prepare_database(state_dir: Path) -> Path:
     if database.is_symlink():
         raise StateSecurityError("Database must not be a symlink")
     if not database.exists():
-        descriptor = os.open(
-            database, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW, 0o600
-        )
+        flags = os.O_CREAT | os.O_EXCL | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        flags |= getattr(os, "O_BINARY", 0)
+        descriptor = os.open(database, flags, 0o600)
         os.close(descriptor)
     secure_state_file(database)
     return database

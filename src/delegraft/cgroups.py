@@ -4,6 +4,7 @@ import json
 import os
 import re
 import stat
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -77,6 +78,8 @@ class CgroupLease:
 
     @classmethod
     def create(cls, state_dir: Path | None = None):
+        if not sys.platform.startswith("linux"):
+            raise CgroupUnavailable("cgroup v2 containment is Linux-only")
         child = None
         marker = None
         marker_created = False
@@ -207,6 +210,8 @@ def _read_marker(marker: Path) -> dict | None:
 
 def inspect_leases(state_dir: Path) -> list[dict] | None:
     """Inspect recorded leases without killing or modifying any process."""
+    if not sys.platform.startswith("linux"):
+        raise CgroupUnavailable("cgroup v2 containment is Linux-only")
     directory = _ledger_dir(state_dir, create=False)
     if not directory.exists():
         return None
@@ -283,6 +288,8 @@ def recover_leases(state_dir: Path) -> list[dict]:
     inactive recorded owner are acted upon. Invalid or ambiguous records are
     reported and left untouched.
     """
+    if not sys.platform.startswith("linux"):
+        return []
     try:
         directory = _ledger_dir(state_dir, create=False)
     except FileNotFoundError:

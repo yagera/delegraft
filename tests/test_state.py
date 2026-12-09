@@ -25,6 +25,7 @@ class WritingAdapter:
         yield AgentEvent("text", {"type": "text", "text": "worker-content"})
 
 
+@unittest.skipUnless(os.name == "posix", "POSIX ownership and mode tests")
 class StateSecurityTests(unittest.TestCase):
     def test_rejects_public_state_directory(self):
         with tempfile.TemporaryDirectory() as directory:

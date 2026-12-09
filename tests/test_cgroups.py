@@ -9,6 +9,9 @@ from pathlib import Path
 from delegraft.cgroups import CgroupLease, CgroupUnavailable, recover_leases
 
 
+@unittest.skipUnless(
+    sys.platform.startswith("linux"), "cgroup v2 recovery is Linux-only"
+)
 class CgroupRecoveryTests(unittest.TestCase):
     def test_active_owner_is_not_killed(self):
         with tempfile.TemporaryDirectory() as directory:

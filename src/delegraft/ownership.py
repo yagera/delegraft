@@ -1,7 +1,8 @@
 """Advisory process ownership for task execution and recovery on one host."""
-import fcntl
-import os
+
 from pathlib import Path
+
+from delegraft.platform.filelock import create_file_lock
 
 
 class OwnershipError(Exception):
@@ -12,24 +13,27 @@ class OwnerLock:
     def __init__(self, path: Path):
         self.path = path
         self.fd: int | None = None
+        self._backend = None
 
     def acquire(self):
-        if self.fd is not None:
-            raise OwnershipError('Lock already held')
-        fd = os.open(self.path, os.O_CREAT | os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+        if self._backend is not None:
+            raise OwnershipError("Lock already held")
+        backend = create_file_lock(self.path)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            backend.acquire()
         except BlockingIOError as exc:
-            os.close(fd)
-            raise OwnershipError('Execution is owned by another process') from exc
+            backend.close()
+            raise OwnershipError("Execution is owned by another process") from exc
         except BaseException:
-            os.close(fd)
+            backend.close()
             raise
-        self.fd = fd
+        self._backend = backend
+        self.fd = getattr(backend, "fd", None)
 
     def close(self):
-        if self.fd is not None:
-            os.close(self.fd)
+        if self._backend is not None:
+            self._backend.close()
+            self._backend = None
             self.fd = None
 
     def __enter__(self):

@@ -8,6 +8,8 @@ import socket
 import stat
 from pathlib import Path
 
+from delegraft.platform.factory import get_local_ipc
+
 
 class ControlError(Exception):
     """The local control channel is unavailable or unsafe."""
@@ -21,6 +23,8 @@ def _socket_path(state_dir: Path) -> Path:
 
 
 async def start_control(state_dir: Path, manager):
+    if not get_local_ipc().available():
+        raise ControlError('Local cancellation IPC is unavailable on this platform')
     endpoint = _socket_path(state_dir)
     if endpoint.exists() or endpoint.is_symlink():
         info = endpoint.lstat()
@@ -76,6 +80,8 @@ async def close_control(server, endpoint: Path, inode: int):
 
 
 async def cancel_task(state_dir: Path, task_id: str) -> dict:
+    if not get_local_ipc().available():
+        raise ControlError('Local cancellation IPC is unavailable on this platform')
     if not re.fullmatch(r'[0-9a-f]{32}', task_id):
         raise ControlError('Invalid task ID')
     endpoint = _socket_path(state_dir)
