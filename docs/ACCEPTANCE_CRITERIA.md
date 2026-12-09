@@ -1,6 +1,16 @@
 # Acceptance criteria
 
-Release requires clean installation, diagnostics, MCP protocol and Codex discovery, actual Codex delegation to OpenCode in an isolated synthetic repository, independent tests and diff review, a confirmed repair cycle, timeout and cancellation, persisted recovery, adapter extensibility, security checks and passing automated tests. None of the live bridge criteria are yet verified.
+Release requires clean installation, diagnostics, MCP protocol and Codex discovery, actual Codex delegation to OpenCode in an isolated synthetic repository, independent tests and diff review, a confirmed repair cycle, timeout and cancellation, persisted recovery, adapter extensibility, security checks and passing automated tests.
+
+The automated suite is deterministic and does not by itself prove live Codex/OpenCode execution. Historical live observations in `docs/PROJECT_STATUS.md` are not a substitute for a reproducible evidence pack. Real model execution and protected live E2E require explicit user consent and must be reported separately from mock, deterministic integration and real-process tests.
+
+## Current verification status
+
+- MCP stdio, task lifecycle, verification, review, repair, apply/rollback, cancellation and state recovery have deterministic and real-process coverage.
+- A synthetic Preview scenario exercises the full local lifecycle with a fake executable, not a live model.
+- The command-mode verifier is not protected from a Trusted Local worker; protected black-box verification is the supported controller path.
+- Authenticated OpenCode isolation, enforced egress, production ACP approval, crash-time cleanup and full secret DLP remain unverified or unimplemented.
+- An independent security audit has not been performed.
 
 Security hardening and an independent security audit are mandatory for a stable public release. The requirements are enumerated in THREAT_MODEL.md. Regular dogfooding additionally requires mitigation of critical verifier, subprocess and secret-handling risks. A limited synthetic E2E does not satisfy those conditions. Third-party optimizers require explicit trust and data-access boundaries before integration.
 

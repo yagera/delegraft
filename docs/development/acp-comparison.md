@@ -12,3 +12,11 @@
 | Stability | Installed CLI 2.4.4 tested | ACP interface experimental in Delegraft; installed `opencode acp` rejects `--standalone` despite other subcommands supporting it |
 
 References: https://opencode.ai/docs/cli/acp/ and https://agentclientprotocol.com/ . This table distinguishes documented support from locally tested behavior. Do not enable ACP execution until process ownership, full streaming, human-approval provenance, cancellation and recovery are verified. The MCP response tool does not itself prove a human made the selection.
+
+## Current decision
+
+Production ACP remains disabled. The MCP `respond_approval` tool is not
+evidence of human consent. A pre-declared Restricted Preview is evaluated in
+`docs/development/restricted-preview.md`; it cannot substitute for an
+externally enforced filesystem/network boundary and is not a Preview solution in
+the current environment.

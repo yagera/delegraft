@@ -1,5 +1,33 @@
 # Project status
 
+## Current state
+
+As of 2026-12-09, on `feat/opencode-transport-storage`:
+
+- The automated suite has expanded from 75 to 98 deterministic tests. All 98 pass locally. The suite includes real bubblewrap/cgroup tests on this host, not only mocks.
+- `ruff check src tests` passes. Ruff format and mypy remain incremental but now cover the state, security, storage, profiles and new isolation modules listed in `.github/workflows/quality.yml`.
+- Draft PR #1 remains the integration PR. The working tree is clean; no live model call was made for these changes.
+- State directories are validated before SQLite opens; database, WAL, SHM and lock files are private. Existing user databases are not migrated or deleted.
+- Protected black-box verification is selectable through the MCP launcher (`--verification-mode blackbox`) and is bound to the verified patch digest. Unavailable isolation fails closed.
+- Worker execution in Trusted Local is placed in an owned cgroup lease; cancellation and lease recovery cover detached children. Manager startup recovers only strictly identified stale leases.
+- `ExecutionProfile` and `AgentConfig` are integrated into the MCP launcher and TaskManager policy checks. Observe remains the default; Trusted Local requires explicit consent and remains not an OS sandbox.
+- Usage reporting separates last-step usage from aggregate observations; unknown fields remain unknown and are not reported as zero.
+- A deterministic Preview scenario (`scripts/e2e_preview.py`) exercises MCP → task → verification failure → repair → acceptance → apply → rollback with a synthetic executable. It is not a live-model test.
+- Production ACP remains disabled. The ACP adapter and restricted-preview approval proposal are experimental and documented in `docs/development/acp-comparison.md` and `docs/development/restricted-preview.md`.
+
+### Open blockers
+
+- P0.5 is blocked on a separate OpenCode identity plus an externally enforced egress policy. A worker-readable credential and a host-network worker would not satisfy the Preview criteria.
+- The command-mode verifier is not protected from a Trusted Local worker; use black-box verification for a protected controller path.
+- Real Codex/MCP/OpenCode live E2E, real ACP approval/cancellation and independent security review remain unverified.
+- Legacy state databases are not retroactively scrubbed, and known-pattern scanning is not complete DLP.
+
+## Historical log
+
+The following entries are preserved as history. They are not a current specification; later entries supersede earlier ones. Current facts are in the section above.
+
+# Project status
+
 Implemented: initial Python package, lifecycle transition rules and adapter protocol. Experimental components are listed below.
 
 Tested: see session report; no live bridge test yet.

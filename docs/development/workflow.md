@@ -6,7 +6,7 @@ From the repository, install and diagnose:
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -e .
+.venv/bin/python -m pip install -e '.[dev]'
 .venv/bin/delegraft doctor --json
 ```
 
@@ -18,9 +18,28 @@ codex -a on-request -s read-only \
   -c 'mcp_servers.delegraft.args=["mcp","serve"]'
 ```
 
-The command starts Observe. Stopping that Codex session disconnects this temporary configuration; no global disconnect operation is needed. The MCP server itself can be started as `.venv/bin/delegraft mcp serve` over stdio. For Trusted Local, supply `--trusted-local --project PROJECT --worktrees WORKTREES --verifier VERIFIER` to the server command, with the worktree root and trusted verifier outside PROJECT. The verifier is a Python file and is not protected from the worker. Use an isolated state directory via the MCP server's `DELEGRAFT_STATE_DIR` environment setting; Codex may not forward shell environment variables. Multiple servers cannot own the same state directory. Persistent connect/disconnect commands require an explicitly selected config path and confirmation.
+The command starts Observe. Stopping that Codex session disconnects this temporary configuration; no global disconnect operation is needed. The MCP server itself can be started as `.venv/bin/delegraft mcp serve` over stdio. For Trusted Local, supply `--trusted-local --project PROJECT --worktrees WORKTREES` and either `--verifier VERIFIER` (command mode) or `--verification-mode blackbox --blackbox-program PROGRAM --blackbox-cases CASES.json`. The worktree root, verifier and cases file are outside PROJECT. Trusted Local worker execution is placed in an owned cgroup; this is containment, not a full sandbox. Use an isolated state directory via the MCP server's `DELEGRAFT_STATE_DIR` environment setting; Codex may not forward shell environment variables. Multiple servers cannot own the same state directory.
 
-Within Codex, delegate through `delegate_task`, poll `get_task_status`, obtain `get_task_diff`, run the configured `verify_task`, inspect the result and use `review_task` to accept, reject or request changes. `continue_task` resumes a recorded worker session with feedback; repair is limited to three rounds. `cancel_task` cancels a running task; `cleanup_task` refuses dirty or unregistered worktrees. `get_task_result` exposes available usage observations. Dedicated task-list and metrics CLI commands are not implemented. Client approval forwarding and detached process containment are not guaranteed.
+Black-box verification is the supported protected controller path: the program runs with a read-only workspace and no network, and the trusted controller compares bounded stdout and exit status. It is limited to selected deterministic cases; it is not an arbitrary Python test suite. If bubblewrap or cgroup isolation is unavailable, verification fails closed.
+
+```sh
+.venv/bin/delegraft mcp serve --trusted-local --project /path/to/repo \
+  --worktrees /path/outside/repo --verification-mode blackbox \
+  --blackbox-program main.py --blackbox-cases /path/outside/repo/cases.json
+```
+
+Optional configuration:
+
+```toml
+[agent]
+model = "opencode/deepseek-v4.1-flash-free"
+timeout_seconds = 300
+max_repair_rounds = 3
+```
+
+Pass it with `--config /path/to/agent.toml`. CLI flags override config values. The state directory must be owned by the current user and mode `0700`; SQLite, WAL, SHM and lock files are private. Existing public state directories fail closed rather than being silently migrated.
+
+Within Codex, delegate through `delegate_task`, poll `get_task_status`, obtain `get_task_diff`, run the configured `verify_task`, inspect the result and use `review_task` to accept, reject or request changes. `continue_task` resumes a recorded worker session with feedback; repair is limited by configuration. `cancel_task` cancels a running task; `cleanup_task` refuses dirty or unregistered worktrees. `get_task_result` exposes last-step and aggregate usage observations; unknown fields are not reported as zero. Client approval forwarding and detached-process containment outside the owned cgroup are not guaranteed.
 
 For an offline state directory, `.venv/bin/delegraft agents list --json`, `delegraft task list --state-dir STATE`, `delegraft task status TASK --state-dir STATE`, `delegraft task diff TASK --state-dir STATE`, and `delegraft metrics TASK --state-dir STATE` provide read-only views. The state database may be read while its server owns the lock. After the server stops, `delegraft task apply TASK --state-dir STATE --project PROJECT` previews an accepted patch and prints its SHA-256. Only after explicit user approval, repeat with `--confirm SHA256` to apply; `--reverse --confirm SHA256` attempts rollback only if the project contains exactly the accepted change. The implementation is conservative and rejects dirty, untracked or ignored files, wrong base, changed patch, and unsafe symlinks. It is not protected against all concurrent filesystem races. Legacy accepted tasks without an integrity record cannot be applied through this command. Cancellation is available through MCP or the CLI while the owning server is running.
 
@@ -35,6 +54,14 @@ mkdir -m 700 -p /absolute/path/to/private-state
 
 Only after separately approving the displayed change, repeat with `--confirm`. Existing configuration is backed up privately; an unmanaged `delegraft` server or a modified managed block is not overwritten. Preview disconnection with `.venv/bin/delegraft disconnect codex --config /absolute/path/to/config.toml`; add `--confirm` only after approval. No global configuration is changed automatically. Configuration editing cannot eliminate races with unrelated non-cooperating writers.
 
-While the owning MCP server is running, `.venv/bin/delegraft task cancel TASK_ID --state-dir STATE` requests cancellation over a private Unix socket. It does not claim containment of independently detached processes.
+While the owning MCP server is running, `.venv/bin/delegraft task cancel TASK_ID --state-dir STATE` requests cancellation over a private Unix socket. It does not claim containment of independently detached processes, although a contained worker is killed through its owned cgroup.
 
 When a task reports `failure_kind: rate_limited`, a recorded worker session may be explicitly resumed once through MCP `retry_rate_limited_task` with an instruction; the existing model is retained. There is no automatic paid fallback and no guarantee of immediate quota recovery.
+
+For a deterministic end-to-end check that does not call a model:
+
+```sh
+.venv/bin/python scripts/e2e_preview.py
+```
+
+Live mode requires explicit consent and `--confirm-live`; see `docs/development/e2e-preview.md`. Do not run live or paid calls without approval.

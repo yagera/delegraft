@@ -17,3 +17,16 @@ The OpenCode inference API documents its billed token buckets separately: input 
 OpenCode 2.4.4 advertises `opencode acp`; official ACP documentation describes allow-once, allow-always and reject permission responses (https://opencode.ai/docs/cli/acp/). OpenCode's documented server permission routes are experimental (https://opencode.ai/docs/api). Delegraft's current JSONL adapter implements neither approval forwarding mechanism.
 
 On the checked Linux host, the cgroup filesystem root was not writable but the current delegated cgroup permitted creating a child and using cgroup.kill. This is environment-specific; the offline runner fails closed when it cannot create an owned cgroup. OpenCode 2.4.4 `models` exposed the configured free identifier during a read-only discovery probe. It does not authorize or configure paid fallback.
+
+## Current observations (2026-12-09)
+
+OpenCode 2.4.4 `debug paths` derives data/config/cache/state from `XDG_*`
+directories, and `auth login` is available. `acp` exposes `--login` but not
+`--standalone`; the ACP path remains experimental and is not selected by the
+production launcher. The installed CLI exposes `run --format json`, `--session`,
+`--standalone`, `--auto` and `--worktree`; Delegraft does not use `--auto`.
+
+The checked host supports bubblewrap network/PID namespaces and an owned cgroup
+v2 child, but unprivileged `unshare -Urn` failed to write a uid map and no
+enforced userspace egress gateway is available. Trusted Local therefore keeps
+host network authority; this is not a protected profile.

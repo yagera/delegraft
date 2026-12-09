@@ -11,3 +11,43 @@ The preferred first protected profile is an independently authorized OpenCode in
 OpenCode 2.4.4 local help confirms `auth login` and `--standalone` as global flags for the auth command. Its `acp` help omits standalone, and the previously recorded invocation rejected the flag. This does not establish ACP process isolation, free-model compatibility, or safe reuse of the existing account. Current upstream [provider](https://opencode.ai/docs/cli/providers/) and [network](https://opencode.ai/docs/network/) documentation may describe a later release.
 
 The first implementation should use a separate user-created provider identity only after an OS-enforced egress boundary, cgroup crash recovery, trusted verifier separation and a validated human-consent path exist. The credential location must be private and excluded from workspace, events, logs, backups and repository. Network access must be enforced outside the worker, including DNS and proxy bypass prevention; a host allowlist alone is not a guarantee against exfiltration to an allowed endpoint. No live authorization or paid fallback is enabled by this decision. If the requested free model cannot be used with a separate identity, record the provider's actual error and obtain an explicit user decision rather than switching models.
+
+## Implementation status and the current blocker
+
+Local inspection of OpenCode 2.4.4 confirms that `debug paths` derives data,
+config, state and cache from `XDG_*` directories, and that `acp` advertises
+`--login` but not `--standalone`. A separate identity can therefore be prepared
+with private XDG roots without copying the user's OpenCode database:
+
+```sh
+export DG_ROOT=/absolute/private/delegraft-identity
+mkdir -m 700 -p "$DG_ROOT"/{home,config,data,state,cache}
+HOME="$DG_ROOT/home" \
+XDG_CONFIG_HOME="$DG_ROOT/config" \
+XDG_DATA_HOME="$DG_ROOT/data" \
+XDG_STATE_HOME="$DG_ROOT/state" \
+XDG_CACHE_HOME="$DG_ROOT/cache" \
+opencode auth login
+```
+
+The user must run this interactively; do not put credentials in chat or copy the
+user's existing database. After authentication, inspect only non-secret paths
+with `opencode debug paths` under the same environment.
+
+The blocker is network enforcement. Delegraft has an offline bubblewrap runner
+and an owned cgroup lease, but no externally enforced provider destination
+allowlist. On the checked host:
+
+- `bwrap --unshare-all` removes network access and is covered by negative tests;
+- unprivileged `unshare -Urn` failed to write its uid map;
+- `nft`/`iptables` would require host privileges that Delegraft does not have;
+- no userspace network proxy or veth helper is available in the project;
+- setting `HTTP_PROXY` or other environment variables is not an enforcement
+  boundary.
+
+An authenticated worker with host networking therefore remains unprotected
+against credential exfiltration and arbitrary egress. P0.5 cannot be completed
+without either an externally enforced network gateway/broker or an explicit
+user decision to change the Preview criteria. Until then, protected live OpenCode
+execution must remain disabled and Trusted Local remains an explicit,
+non-sandboxed experiment.

@@ -21,3 +21,30 @@ The planned Textual TUI supports multiline prompts, dialog history, project/mode
 The planned local Web UI, Delegraft Studio, supports full orchestrator conversation and Chat, Plan, Build, Debug, Review, Research, Refactor, Benchmark and Custom modes. Its planned sections are Development Workspace, Projects, Agents, Tasks, Live Monitor, Code Review, Prompt Studio, Context Explorer, Optimizers, Memory, Benchmarks, Economics, Security and Settings. It presents plans, delegation, worker state, verification, review and final changes. It must protect against CSRF, DNS rebinding, unauthorized requests and sensitive-data leaks, in addition to local authentication and policy enforcement.
 
 Prompt Studio is a planned shared subsystem for CLI, TUI and Web: templates and user prompts, versioning/history, role instructions, context compilation, token estimates, original/optimized comparisons, reproducible experiments, reusable strategies, provenance, trust boundaries and prompt-injection defenses. Future integration points include Context Compiler, Benchmark Engine and Adaptive Optimization Engine. Prompt Studio and all interfaces use the same domain core, Task Manager, Session Manager, Model Registry, event stream and state source; none bypass permissions, approval or budgets.
+
+## Current implementation boundaries
+
+The current Preview implementation uses a private state directory (`state.py`),
+SQLite persistence, detached Git worktrees, an OpenCode CLI JSONL adapter with
+optional owned-cgroup containment, and a Task Manager that enforces
+`ExecutionProfile` policy. Verification supports a trusted command (Trusted
+Local only) and a protected black-box controller that runs selected cases in
+bubblewrap with no network and a read-only workspace. A private control socket
+handles cancellation; stale cgroup leases are recovered only when strictly
+identified and their recorded owner is inactive.
+
+Production ACP is not selected. Authenticated isolated OpenCode and enforced
+provider egress are not implemented. The command-mode verifier is not protected
+from a Trusted Local worker.
+
+## Long-term product surfaces
+
+The Universal Agent Bridge, Universal Orchestrator Adapter, context
+intelligence, optimizer ecosystem, adaptive intelligence, TUI, Delegraft
+Studio, Prompt Studio, Universal API Gateway and OpenAI-compatible external
+frontend integration are planned. They must use the same domain core, task
+manager, event stream and persistent state, and must not bypass policies,
+approvals, budgets or security boundaries. The full requirement set and
+sequencing are in `docs/ROADMAP.md`. Open WebUI is an optional connector, not a
+fork or mandatory dependency; Delegraft Studio remains the primary professional
+interface.
