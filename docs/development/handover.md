@@ -63,7 +63,7 @@ Module responsibilities are listed in `AGENTS.md`.
 2. **P0.2 Protected verification** — black-box controller integrated; command-mode verification remains trusted-local only.
 3. **P0.3 Containment and crash recovery** — cgroup worker containment and stale-lease recovery implemented; full protected worker path still depends on P0.5.
 4. **P0.4 Configuration and profiles** — integrated; expand integration tests as needed.
-5. **P0.5 Authorised isolated OpenCode** — deterministic broker/bubblewrap/OpenCode mock PoC implemented; still requires a user-authenticated separate identity and a real-provider protected live test. Do not claim completion without that evidence.
+5. **P0.5 Authorised isolated OpenCode** — deterministic broker/bubblewrap/OpenCode mock PoC implemented; has one consented protected live E2E; further runs require new consent and independent review. Do not claim completion without that evidence.
 6. **P0.6 Approval policy and ACP** — proposal only; production ACP must remain disabled until real properties are verified.
 7. **P0.7 Telemetry** — last-step and aggregate observations are separated; completeness remains explicitly unknown.
 8. **P0.8 Reproducible E2E** — deterministic scenario and live consent protocol; live execution requires user approval.

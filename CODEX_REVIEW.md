@@ -3,9 +3,9 @@
 HEAD: current branch HEAD (see `REPOSITORY_STATUS`/`git rev-parse HEAD`)
 Branch: `feat/opencode-transport-storage`
 PR: #1, Draft
-Status: Linux protected-egress PoC, standalone service isolation and separate
-authenticated OpenCode identity; live provider test not yet run. Do not treat
-this as Preview readiness.
+Status: Linux protected-egress PoC, standalone service isolation, separate
+authenticated OpenCode identity and one protected live E2E passed. This is not a
+general authorization and not Preview readiness.
 
 ## Architecture
 
@@ -61,10 +61,12 @@ fallback to Trusted Local.
 
 ## Known limitations / blockers
 
-1. Separate identity is authenticated (`OpenCode Personal stored`); the free
-   model `opencode/deepseek-v4.1-flash-free` is in the catalog. Entitlement is
-   not proven until an explicit live generation.
-2. No real-provider protected E2E, no model call, no usage evidence.
+1. Separate identity is authenticated (`OpenCode Personal stored`); one live
+   generation with `opencode/deepseek-v4.1-flash-free` passed. This authorizes
+   only that synthetic run, not general use.
+2. One real-provider protected E2E passed; evidence is in
+   `docs/development/protected-live-e2e.md`. Attempt/session IDs and broker
+   connection counts were not fully emitted by the harness.
 3. No independent security audit.
 4. Egress broker is a PoC; no redirect/body-DLP/volume policy; CONNECT opaque.
 5. cgroup intent/active crash window and same-user interference remain.
@@ -116,7 +118,11 @@ destination is proven. Entitlement is not proven until explicit live generation.
 
 ## Live E2E status
 
-Not run. Required before any claim:
+The one consented synthetic run passed: task `d27d21942695404db37b03abbb8e01a5`,
+verification 0, diff `print(0)` → `print(42)`, apply/rollback digest
+`9bc0078c...`, no lingering worker/bridge/cgroup observed, main service
+unaffected. It is not a general live authorization. Further live runs require
+new consent.
 
 - user-authenticated separate identity;
 - exact provider host/port allowlist from actual configuration;

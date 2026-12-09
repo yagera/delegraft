@@ -8,7 +8,7 @@ The automated suite is deterministic and does not by itself prove live Codex/Ope
 
 - MCP stdio, task lifecycle, verification, review, repair, apply/rollback, cancellation and state recovery have deterministic and real-process coverage.
 - A synthetic Preview scenario exercises the full local lifecycle with a fake executable, not a live model.
-- The command-mode verifier is not protected from a Trusted Local worker; protected black-box verification is the supported controller path.
+- The command-mode verifier is not protected from a Trusted Local worker; protected black-box verification is the supported controller path. One explicitly consented sandboxed live E2E passed verification, acceptance, apply and rollback; it is not a general live-test authorization.
 - Authenticated OpenCode isolation, enforced egress, production ACP approval, crash-time cleanup and full secret DLP remain unverified or unimplemented.
 - An independent security audit has not been performed.
 
