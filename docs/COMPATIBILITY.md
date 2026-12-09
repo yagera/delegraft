@@ -33,20 +33,19 @@ host network authority; this is not a protected profile.
 
 ## Cross-platform support matrix
 
-Statuses are evidence-based. VERIFIED means a real test or run exists; PARTIAL
-means some paths work with documented gaps; EXPERIMENTAL/PLANNED/NOT TESTED are
-not security claims.
+Statuses are evidence-based. VERIFIED means the named path was exercised on that
+platform; skipped security tests are not evidence.
 
 | Capability | Linux x86_64 | Linux ARM64 | macOS Apple Silicon | macOS Intel | Windows x86_64 | Windows ARM64 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Wheel installation / CLI | VERIFIED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | PLANNED |
-| MCP STDIO | VERIFIED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | PLANNED |
-| OpenCode CLI adapter | PARTIAL (live historical, deterministic tests) | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED (core adapter path) | PLANNED |
-| Codex connection | PARTIAL (fixture tests; live historical) | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | PLANNED |
-| ACP | EXPERIMENTAL (fake peer only) | EXPERIMENTAL | EXPERIMENTAL | EXPERIMENTAL | EXPERIMENTAL | PLANNED |
-| Git worktree | VERIFIED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | PLANNED |
-| SQLite state/recovery | VERIFIED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | PLANNED |
-| Trusted Local execution | PARTIAL (host authority, cgroup containment) | NOT TESTED | UNSUPPORTED until containment | UNSUPPORTED until containment | UNSUPPORTED until containment | PLANNED |
+| Wheel installation / CLI | VERIFIED | NOT TESTED | VERIFIED (CI) | VERIFIED (CI) | VERIFIED (CI) | PLANNED |
+| MCP STDIO core | VERIFIED | NOT TESTED | VERIFIED (CI) | VERIFIED (CI) | VERIFIED (CI) | PLANNED |
+| OpenCode CLI adapter | PARTIAL (deterministic + historical live) | NOT TESTED | PARTIAL (deterministic) | PARTIAL (deterministic) | PARTIAL (deterministic) | PLANNED |
+| Codex connection | PARTIAL (fixtures; live historical) | NOT TESTED | PARTIAL (fixtures) | PARTIAL (fixtures) | NOT TESTED (POSIX-specific fixture) | PLANNED |
+| ACP | EXPERIMENTAL (fake peer only) | EXPERIMENTAL | EXPERIMENTAL (fake peer) | EXPERIMENTAL (fake peer) | UNSUPPORTED (POSIX fixture) | PLANNED |
+| Git worktree | VERIFIED | NOT TESTED | VERIFIED (CI) | VERIFIED (CI) | VERIFIED (CI) | PLANNED |
+| SQLite state/recovery | VERIFIED | NOT TESTED | VERIFIED (CI) | VERIFIED (CI) | VERIFIED (CI) | PLANNED |
+| Trusted Local execution | PARTIAL (host authority, cgroup) | NOT TESTED | UNSUPPORTED until containment | UNSUPPORTED until containment | UNSUPPORTED until containment | PLANNED |
 | Protected black-box verification | VERIFIED locally (bubblewrap/cgroup) | NOT TESTED | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | PLANNED |
 | Worker process containment | VERIFIED locally (cgroup v2) | NOT TESTED | PLANNED (POSIX group only) | PLANNED | PLANNED (Job Objects) | PLANNED |
 | Filesystem isolation | PARTIAL (bubblewrap) | PARTIAL | PLANNED | PLANNED | PLANNED (AppContainer/VM) | PLANNED |
@@ -61,12 +60,31 @@ Python import on a platform is not OS support. macOS sandbox/VM and Windows
 Job Object/AppContainer backends require separate negative tests before any
 security claim.
 
-## E2E test-count difference
+## Current test evidence
 
-Local Linux: 104 tests (after the platform-layer tests were added), including
-real bubblewrap/cgroup probes. Hosted CI: fewer tests because the runner does
-not expose the same cgroup/bubblewrap capabilities; capability-dependent classes
-are skipped with explicit reasons. The skipped security tests are not evidence
-of security. The deterministic fake E2E is platform-independent in principle,
-but protected black-box verification remains Linux-only until a macOS/Windows
-sandbox backend exists.
+Local Linux: 104 tests (including real bubblewrap/cgroup probes).
+Platform CI on the current branch:
+
+- Ubuntu: 85 tests, 7 skipped.
+- Windows x86_64: 103 tests, 48 skipped (POSIX-only tests).
+- macOS Apple Silicon: 101 tests, 23 skipped.
+- macOS Intel: 101 tests, 23 skipped.
+
+The hosted Linux runner does not expose the same cgroup/bubblewrap capabilities
+as the development host, so it skips those tests. Windows/macOS skips include
+POSIX shell, Unix-socket and Linux sandbox tests. These skips are explicit and
+are not security proof. The deterministic fake E2E is platform-independent in
+principle; protected black-box verification remains Linux-only until a
+macOS/Windows sandbox backend exists.
+
+### Why the earlier local/CI count differed
+
+The earlier 98 local tests versus 79 hosted-quality tests was not random: 19
+real-process tests are skipped at class level on a hosted runner without the
+required bubblewrap/cgroup capabilities — 16 in `test_isolation`, 2 in
+`test_opencode.ContainmentTests`, and 1 deterministic E2E in
+`test_e2e_preview`. Seven further tests are individually skipped. The current
+platform layer adds six tests, so local Linux is 104 and Ubuntu platform CI is
+85 (the same 19 class-level skips). Windows and macOS add POSIX-shell, Unix-socket
+and Linux-sandbox skips; the exact counts are above. None of these skips is a
+security pass.

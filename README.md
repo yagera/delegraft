@@ -46,3 +46,14 @@ administrator privileges. Protected execution is capability-gated: Linux has
 bubblewrap/cgroup backends; macOS and Windows protected backends are planned and
 currently fail closed. See `docs/COMPATIBILITY.md` and
 `docs/development/platform-audit.md`.
+
+Platform diagnostics:
+
+```sh
+delegraft doctor --platform
+delegraft doctor --capabilities
+delegraft doctor --json
+```
+
+Optional execution backends are detected, not assumed. Protected modes fail
+closed when the required capability is unavailable.

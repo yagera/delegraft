@@ -21,3 +21,8 @@ audit in THREAT_MODEL.md.
 
 Do not weaken these criteria or enable production ACP/native/sandboxed execution
 to claim readiness without explicit user consent and independent review.
+
+A Linux Personal Preview may be completed before macOS and Windows protected
+backends are available. Such a Preview must be described as Linux-specific and
+must not be presented as cross-platform. Full cross-platform status is in
+`docs/COMPATIBILITY.md`.

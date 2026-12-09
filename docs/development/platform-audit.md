@@ -34,3 +34,20 @@ is a single portable core with capability-selected backends.
 - Windows must not depend on POSIX signals, Unix sockets, `/proc`, `/sys` or `chmod` as proof of security. Those paths are capability-gated or use a Windows backend.
 - macOS has POSIX file locking, Unix sockets and process groups, but no implemented sandbox/network backend. Protected profiles fail closed.
 - A successful Python import or CI job is not security verification. Each positive security claim requires a platform-specific negative test.
+
+## Cross-platform CI evidence (2026-12-09)
+
+The platform workflow runs Ubuntu, macOS Apple Silicon (`macos-15`), macOS Intel
+(`macos-15-intel`) and Windows x86_64. On the current branch all four jobs pass
+the core suite, CLI import, `delegraft doctor --json` and wheel build.
+
+Observed results: Ubuntu 85 tests / 7 skipped, Windows 103 / 48 skipped, macOS
+Apple Silicon 101 / 23 skipped, macOS Intel 101 / 23 skipped. Skips are
+capability/OS-specific and are not security evidence. Local Linux additionally
+runs real bubblewrap/cgroup tests (104 tests).
+
+Windows exposed a real portability bug: Git subprocesses inherited the MCP stdin
+and could hang; `workspace._git` now uses `stdin=DEVNULL`, `GIT_TERMINAL_PROMPT=0`
+and a non-paging environment. Worktree registration comparison was made
+case-insensitive and path-normalized. macOS exposed `/var` versus `/private/var`
+path canonicalization in tests, which now use `resolve()`.

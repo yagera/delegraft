@@ -4,9 +4,9 @@
 
 As of 2026-12-09, on `feat/opencode-transport-storage`:
 
-- The automated suite has expanded from 75 to 104 deterministic tests. All 104 pass locally. The suite includes real bubblewrap/cgroup tests on this host, not only mocks. CI runs 79 tests with 7 skips because the hosted runner does not provide the same cgroup/bubblewrap capabilities.
+- The automated suite has expanded from 75 to 104 deterministic tests. All 104 pass locally. The suite includes real bubblewrap/cgroup tests on this host, not only mocks. Hosted platform CI runs on Ubuntu, macOS Apple Silicon/Intel and Windows x86_64; skipped tests are capability-specific.
 - `ruff check src tests` passes. Ruff format and mypy remain incremental but now cover the state, security, storage, profiles and new isolation modules listed in `.github/workflows/quality.yml`.
-- Draft PR #1 remains the integration PR at the latest pushed commit. GitHub Actions `Quality` is green on the push and pull-request checks. The hosted runner reports 79 tests with 7 skips, so real bubblewrap/cgroup evidence remains local; no live model call was made for these changes.
+- Draft PR #1 remains the integration PR. GitHub Actions `Quality` and `Platform` are green. The platform matrix passes on Ubuntu, macOS Apple Silicon, macOS Intel and Windows x86_64 (CLI import, MCP/core tests, doctor and wheel build). Hosted Linux reports 85 tests with 7 skips, Windows 103 with 48 skips, and macOS 101 with 23 skips; real bubblewrap/cgroup evidence remains local. No live model call was made for these changes.
 - State directories are validated before SQLite opens; database, WAL, SHM and lock files are private. Existing user databases are not migrated or deleted.
 - Protected black-box verification is selectable through the MCP launcher (`--verification-mode blackbox`) and is bound to the verified patch digest. Unavailable isolation fails closed.
 - Worker execution in Trusted Local is placed in an owned cgroup lease; cancellation and lease recovery cover detached children. Manager startup recovers only strictly identified stale leases.
