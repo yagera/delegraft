@@ -65,10 +65,10 @@ security claim.
 Local Linux: 112 tests (including real bubblewrap/cgroup probes and the protected egress mock PoC).
 Platform CI on the current branch:
 
-- Ubuntu: 85 tests, 7 skipped.
-- Windows x86_64: 103 tests, 48 skipped (POSIX-only tests).
-- macOS Apple Silicon: 101 tests, 23 skipped.
-- macOS Intel: 101 tests, 23 skipped.
+- Ubuntu: 91 tests, 10 skipped.
+- Windows x86_64: 109 tests, 55 skipped (POSIX-only tests).
+- macOS Apple Silicon: 107 tests, 26 skipped.
+- macOS Intel: 107 tests, 26 skipped.
 
 The hosted Linux runner does not expose the same cgroup/bubblewrap capabilities
 as the development host, so it skips those tests. Windows/macOS skips include
