@@ -15,3 +15,13 @@ The automated suite is deterministic and does not by itself prove live Codex/Ope
 Security hardening and an independent security audit are mandatory for a stable public release. The requirements are enumerated in THREAT_MODEL.md. Regular dogfooding additionally requires mitigation of critical verifier, subprocess and secret-handling risks. A limited synthetic E2E does not satisfy those conditions. Third-party optimizers require explicit trust and data-access boundaries before integration.
 
 Personal Developer Preview has separate criteria in PERSONAL_PREVIEW.md. A completed synthetic E2E or repair does not by itself satisfy verifier protection, process containment or secret-handling requirements.
+
+## Cross-platform acceptance
+
+Linux, macOS and Windows are target platforms. Basic CLI, MCP, configuration,
+SQLite, Git worktree, apply/rollback and fake-adapter lifecycle must be
+exercised on all three. Protected execution claims require platform-specific
+capability probes and negative tests; a green installation job is not a security
+proof. Windows ARM64 must remain dependency-compatible and be checked when a
+runner is available. A Linux Personal Preview may be accepted first, but it must
+be described as Linux-specific, not cross-platform.

@@ -23,8 +23,21 @@ No agent may silently change a trust boundary, weaken a security requirement, or
 
 When documentation conflicts, prefer observed code and test results, then update the documentation. Do not present planned functionality as implemented.
 
+## Cross-platform requirement
+
+Linux x86_64/ARM64, macOS Apple Silicon/Intel and Windows x86_64 are target
+platforms. Windows ARM64 must remain architecturally compatible and its
+dependencies must be checked. A user must not need Linux, Docker or WSL2 for
+basic Delegraft operation. Linux-specific mechanisms belong behind platform
+contracts; protected profiles fail closed when the required capability is absent.
+Do not add scattered OS checks or duplicate the domain core per platform.
+
+The platform map and current matrix are in
+`docs/development/platform-audit.md` and `docs/COMPATIBILITY.md`.
+
 ## Repository map
 
+- `src/delegraft/platform/` — contracts, capability detection, paths, file locks, process control, filesystem security and backend factory.
 - `src/delegraft/core.py` — domain state machine, events, adapter contracts.
 - `src/delegraft/manager.py` — task lifecycle, execution policy, verification, review, repair.
 - `src/delegraft/storage.py` — SQLite task/event persistence and recovery.
@@ -55,8 +68,8 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e '.[dev]'
 .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/ruff check src tests scripts
-.venv/bin/ruff format --check src/delegraft/security.py src/delegraft/storage.py src/delegraft/usage.py src/delegraft/state.py src/delegraft/cgroups.py tests/test_security.py tests/test_storage.py tests/test_usage.py tests/test_state.py tests/test_cgroups.py tests/test_e2e_preview.py
-.venv/bin/mypy --check-untyped-defs --follow-imports=silent --ignore-missing-imports src/delegraft/security.py src/delegraft/storage.py src/delegraft/state.py src/delegraft/profiles.py
+.venv/bin/ruff format --check src/delegraft/security.py src/delegraft/storage.py src/delegraft/usage.py src/delegraft/state.py src/delegraft/cgroups.py src/delegraft/platform tests/test_security.py tests/test_storage.py tests/test_usage.py tests/test_state.py tests/test_cgroups.py tests/test_e2e_preview.py tests/test_platform.py
+.venv/bin/mypy --check-untyped-defs --follow-imports=silent --ignore-missing-imports src/delegraft/security.py src/delegraft/storage.py src/delegraft/state.py src/delegraft/profiles.py src/delegraft/platform
 .venv/bin/delegraft doctor --json
 ```
 

@@ -30,3 +30,43 @@ The checked host supports bubblewrap network/PID namespaces and an owned cgroup
 v2 child, but unprivileged `unshare -Urn` failed to write a uid map and no
 enforced userspace egress gateway is available. Trusted Local therefore keeps
 host network authority; this is not a protected profile.
+
+## Cross-platform support matrix
+
+Statuses are evidence-based. VERIFIED means a real test or run exists; PARTIAL
+means some paths work with documented gaps; EXPERIMENTAL/PLANNED/NOT TESTED are
+not security claims.
+
+| Capability | Linux x86_64 | Linux ARM64 | macOS Apple Silicon | macOS Intel | Windows x86_64 | Windows ARM64 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Wheel installation / CLI | VERIFIED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | PLANNED |
+| MCP STDIO | VERIFIED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | PLANNED |
+| OpenCode CLI adapter | PARTIAL (live historical, deterministic tests) | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED (core adapter path) | PLANNED |
+| Codex connection | PARTIAL (fixture tests; live historical) | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | PLANNED |
+| ACP | EXPERIMENTAL (fake peer only) | EXPERIMENTAL | EXPERIMENTAL | EXPERIMENTAL | EXPERIMENTAL | PLANNED |
+| Git worktree | VERIFIED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | PLANNED |
+| SQLite state/recovery | VERIFIED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | PLANNED |
+| Trusted Local execution | PARTIAL (host authority, cgroup containment) | NOT TESTED | UNSUPPORTED until containment | UNSUPPORTED until containment | UNSUPPORTED until containment | PLANNED |
+| Protected black-box verification | VERIFIED locally (bubblewrap/cgroup) | NOT TESTED | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | PLANNED |
+| Worker process containment | VERIFIED locally (cgroup v2) | NOT TESTED | PLANNED (POSIX group only) | PLANNED | PLANNED (Job Objects) | PLANNED |
+| Filesystem isolation | PARTIAL (bubblewrap) | PARTIAL | PLANNED | PLANNED | PLANNED (AppContainer/VM) | PLANNED |
+| Network isolation | PARTIAL (offline bubblewrap only) | PARTIAL | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | PLANNED |
+| Credential isolation | UNSUPPORTED | UNSUPPORTED | PLANNED (Keychain) | PLANNED | PLANNED (Credential Manager) | PLANNED |
+| Crash-time recovery | PARTIAL (owned cgroup recovery) | NOT TESTED | PLANNED | PLANNED | PLANNED (Job Objects) | PLANNED |
+| Sandboxed profile | EXPERIMENTAL / fail closed | EXPERIMENTAL | PLANNED | PLANNED | PLANNED | PLANNED |
+
+Windows ARM64 is an architectural target: dependencies and wheels must be
+checked, but no CI runner or real execution evidence exists yet. A successful
+Python import on a platform is not OS support. macOS sandbox/VM and Windows
+Job Object/AppContainer backends require separate negative tests before any
+security claim.
+
+## E2E test-count difference
+
+Local Linux: 104 tests (after the platform-layer tests were added), including
+real bubblewrap/cgroup probes. Hosted CI: fewer tests because the runner does
+not expose the same cgroup/bubblewrap capabilities; capability-dependent classes
+are skipped with explicit reasons. The skipped security tests are not evidence
+of security. The deterministic fake E2E is platform-independent in principle,
+but protected black-box verification remains Linux-only until a macOS/Windows
+sandbox backend exists.

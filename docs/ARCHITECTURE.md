@@ -48,3 +48,19 @@ approvals, budgets or security boundaries. The full requirement set and
 sequencing are in `docs/ROADMAP.md`. Open WebUI is an optional connector, not a
 fork or mandatory dependency; Delegraft Studio remains the primary professional
 interface.
+
+## Cross-platform architecture
+
+`src/delegraft/platform/` is the platform abstraction layer. The domain core and
+task lifecycle must not import POSIX-only modules directly. `factory.py` selects
+backends from detected capabilities; `contracts.py` defines file locks,
+filesystem security, process control, containment and local IPC. Linux cgroup and
+bubblewrap code remains the Linux implementation. macOS and Windows backends are
+selected only when implemented and verified; otherwise protected profiles fail
+closed.
+
+The design target is Linux x86_64/ARM64, macOS Apple Silicon/Intel, Windows
+x86_64 and architectural Windows ARM64 compatibility. Docker, VM and WSL2
+execution are optional backends, not base-installation requirements. The current
+map is `docs/development/platform-audit.md`; the evidence matrix is
+`docs/COMPATIBILITY.md`.

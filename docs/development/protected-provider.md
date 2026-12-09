@@ -51,3 +51,22 @@ without either an externally enforced network gateway/broker or an explicit
 user decision to change the Preview criteria. Until then, protected live OpenCode
 execution must remain disabled and Trusted Local remains an explicit,
 non-sandboxed experiment.
+
+## Egress options considered
+
+| Option | Security | Installation | Portability | Root / privileges | Current fit |
+| --- | --- | --- | --- | --- | --- |
+| bubblewrap `--unshare-net` | Strong no-network boundary for the child | Already available on the checked host | Linux only | None for user namespaces; host must allow them | Works for offline verification, not for a remote model |
+| Linux network namespace + nftables allowlist | Strong if rules and DNS are controlled | Needs a privileged network setup or delegated netns | Linux only | Usually root or extra capabilities | Not available to unprivileged Delegraft; no verified fixture |
+| slirp4netns | Rootless user-mode networking; allowlist needs additional policy | Package not installed | Linux only | None | Candidate, but no entitlement/egress allowlist and not installed |
+| passt/pasta | Rootless user-mode networking | Package not installed | Linux only | None | Candidate; same allowlist gap |
+| Local proxy/broker outside the worker | Potentially cross-platform; credential can stay outside the worker | Must be implemented and trusted | Potentially all | None if local user-level | No compatible OpenCode request-level broker demonstrated; proxy env is not enforcement |
+| Unix-socket transport | Strong local boundary if the provider supports it | Must be implemented | POSIX; Windows named pipes differ | None | OpenCode does not expose a compatible socket API |
+| VM/container backend (Docker, WSL2, Hyper-V, Virtualization.framework) | Strongest candidate boundary | Heavy; Docker socket and VM management add risk | Platform-specific | Usually extra service/VM | Optional execution backend, not a base requirement |
+| macOS sandbox/VM | Candidate | macOS-specific APIs/frameworks | macOS only | Varies | No verified implementation |
+| Windows Job Object/AppContainer/WFP | Candidate | Windows APIs | Windows only | Varies | No verified implementation |
+
+Common logic must be platform-neutral: an allowlisted destination policy,
+credential source, consent and audit model, plus a fail-closed capability
+check. Enforcement belongs to a backend. Setting `HTTP_PROXY`, `HTTPS_PROXY` or
+similar variables is never sufficient.

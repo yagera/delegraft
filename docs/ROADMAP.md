@@ -71,3 +71,19 @@ Open WebUI must not be forked or made a mandatory dependency. Delegraft Studio r
 6. Add the external API gateway and OpenAI-compatible surface after authorization and policy boundaries are defined.
 
 No UI, gateway or optimizer implementation should begin before the Preview gates in `docs/PERSONAL_PREVIEW.md` are met.
+
+## Cross-platform requirements
+
+Every future subsystem must be designed for Linux x86_64/ARM64, macOS Apple
+Silicon/Intel, Windows x86_64 and architectural Windows ARM64 compatibility.
+Optimizer Registry entries must declare supported platforms and architectures,
+required executables, optional dependencies, security requirements, supported
+agent runtimes and version ranges. An optimizer unavailable on the current
+platform is excluded from strategies; it must not crash the application.
+
+Base installation must not require Docker, Node.js, root or administrator
+privileges. Optional backends (bubblewrap/cgroup, macOS sandbox/VM, Windows Job
+Objects/AppContainer, WSL2, Hyper-V) are capability-detected and fail closed.
+Distribution targets: pip, pipx, uv tool, Python wheels, optional Homebrew on
+macOS/Linux, optional WinGet/Scoop on Windows and standalone binaries where
+justified. No release artifacts are produced during Preview.

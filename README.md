@@ -36,3 +36,13 @@ python3 -m venv .venv
 ```
 
 Do not run live or paid model calls without explicit consent. Observe is the default.
+
+## Platforms
+
+Linux x86_64/ARM64, macOS Apple Silicon/Intel, Windows x86_64 and architectural
+Windows ARM64 compatibility are target requirements. Basic CLI, MCP, state,
+SQLite, Git and fake-adapter workflows must not require Docker, WSL2, Linux or
+administrator privileges. Protected execution is capability-gated: Linux has
+bubblewrap/cgroup backends; macOS and Windows protected backends are planned and
+currently fail closed. See `docs/COMPATIBILITY.md` and
+`docs/development/platform-audit.md`.

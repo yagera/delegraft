@@ -25,3 +25,20 @@ After Personal Developer Preview, design a shared task API and event subscriptio
 After Preview security and bridge requirements, research and version-check a Universal Orchestrator Adapter against official Codex app-server, SDK and CLI interfaces and comparable agent transports. Then design a common streaming task/session API and event source, followed by an interactive Textual TUI and local Delegraft Studio web UI. Prompt Studio, context compilation, memory, benchmarking and adaptive optimization are subsequent dependent work, not implemented UI features. Keep all interfaces on shared state and enforce authorization, CSRF/DNS-rebinding protection, approvals, budgets and execution policies at the shared boundary.
 
 Long-term orchestration, context intelligence, optimizer, adaptive intelligence, UI and external API gateway requirements are recorded in `docs/ROADMAP.md`.
+
+## Cross-platform sequence
+
+Cross-platform core work proceeds alongside Linux Preview hardening:
+
+1. Keep the domain core, SQLite, MCP, Git worktree and fake-adapter paths
+   platform-independent; replace POSIX-only imports with platform contracts.
+2. Add capability detection and `doctor --platform` / `doctor --capabilities`.
+3. Add Linux, macOS and Windows CI core jobs; Linux-specific security tests use
+   capability-based skips, not whole-module exclusion.
+4. Implement Linux containment/sandbox backends fully; add Windows Job
+   Object/AppContainer and macOS process/VM backends only after negative tests.
+5. Add Windows ARM64 dependency and wheel checks; macOS Intel/Apple Silicon
+   runners.
+6. Do not call Preview cross-platform until the compatibility matrix contains
+   verified evidence for each platform. A Linux-only Preview may be completed
+   first, but must be named Linux-specific.

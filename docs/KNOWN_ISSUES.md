@@ -29,3 +29,12 @@ Experimental offline verification uses read-only mounts and no network. It is in
 The black-box verification mode requires `--verification-mode blackbox --blackbox-program ... --blackbox-cases ...` and fails closed when bubblewrap/cgroup isolation is unavailable. It is not enabled by default. Command-mode verification remains a Trusted Local convenience and is not protected from the worker.
 
 A separate OpenCode identity is the preferred protected-provider approach, but no such account has been created or tested. Its credential would still be available to any worker process permitted to read it, and network access to a provider may enable exfiltration. Neither a destination allowlist nor a proxy environment variable alone establishes safe credential handling. The currently available user namespace/network tooling on the development host could not be used to build an enforced egress boundary.
+
+Cross-platform support is in progress. Linux has the only verified protected
+execution backend. macOS and Windows have portable core paths and fail-closed
+capability detection, but no validated sandbox/network/credential backend.
+Windows ACL handling is implemented as a partial `icacls` backend and is not
+verified; Windows Job Objects, named pipes, Credential Manager and WFP are
+planned. macOS Keychain, sandbox/VM and containment backends are planned.
+Windows ARM64 is an architectural target without a CI runner or real evidence.
+Do not treat a green install/import job as a security guarantee.

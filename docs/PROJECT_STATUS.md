@@ -4,13 +4,14 @@
 
 As of 2026-12-09, on `feat/opencode-transport-storage`:
 
-- The automated suite has expanded from 75 to 98 deterministic tests. All 98 pass locally. The suite includes real bubblewrap/cgroup tests on this host, not only mocks. CI runs 79 tests with 7 skips because the hosted runner does not provide the same cgroup/bubblewrap capabilities.
+- The automated suite has expanded from 75 to 104 deterministic tests. All 104 pass locally. The suite includes real bubblewrap/cgroup tests on this host, not only mocks. CI runs 79 tests with 7 skips because the hosted runner does not provide the same cgroup/bubblewrap capabilities.
 - `ruff check src tests` passes. Ruff format and mypy remain incremental but now cover the state, security, storage, profiles and new isolation modules listed in `.github/workflows/quality.yml`.
 - Draft PR #1 remains the integration PR at the latest pushed commit. GitHub Actions `Quality` is green on the push and pull-request checks. The hosted runner reports 79 tests with 7 skips, so real bubblewrap/cgroup evidence remains local; no live model call was made for these changes.
 - State directories are validated before SQLite opens; database, WAL, SHM and lock files are private. Existing user databases are not migrated or deleted.
 - Protected black-box verification is selectable through the MCP launcher (`--verification-mode blackbox`) and is bound to the verified patch digest. Unavailable isolation fails closed.
 - Worker execution in Trusted Local is placed in an owned cgroup lease; cancellation and lease recovery cover detached children. Manager startup recovers only strictly identified stale leases.
 - `ExecutionProfile` and `AgentConfig` are integrated into the MCP launcher and TaskManager policy checks. Observe remains the default; Trusted Local requires explicit consent and remains not an OS sandbox.
+- A platform abstraction layer (`src/delegraft/platform/`) now provides capability detection, portable paths and executable discovery, file-lock and filesystem-security backends, process control, containment contracts and a backend factory. Linux cgroup/bubblewrap implementations remain authoritative; macOS and Windows protected backends are planned and fail closed.
 - Usage reporting separates last-step usage from aggregate observations; unknown fields remain unknown and are not reported as zero.
 - A deterministic Preview scenario (`scripts/e2e_preview.py`) exercises MCP → task → verification failure → repair → acceptance → apply → rollback with a synthetic executable. It is not a live-model test.
 - Production ACP remains disabled. The ACP adapter and restricted-preview approval proposal are experimental and documented in `docs/development/acp-comparison.md` and `docs/development/restricted-preview.md`.

@@ -1,0 +1,79 @@
+# Independent review package
+
+This package is intentionally compact. It points reviewers to evidence rather
+than repeating the full repository.
+
+## Scope
+
+- Cross-platform platform abstraction layer and capability detection.
+- Linux cgroup containment and stale-lease recovery.
+- Protected black-box verification integration.
+- Private state/state-file handling.
+- Execution profile and AgentConfig integration.
+- Usage telemetry separation.
+- Documentation, compatibility matrix and CI matrix.
+
+## Changed modules
+
+| Module | Review focus |
+| --- | --- |
+| `src/delegraft/platform/` | contracts, capability truthfulness, backend selection, imports on non-Linux |
+| `src/delegraft/platform/filelock.py` | POSIX/Windows lock correctness; no `fcntl` import on Windows |
+| `src/delegraft/platform/filesystem.py` | POSIX mode/uid checks; Windows ACL partial backend |
+| `src/delegraft/platform/process.py` | POSIX process groups vs Windows tree termination |
+| `src/delegraft/cgroups.py` | intent/active marker, owner identity, forged-record handling, crash window |
+| `src/delegraft/state.py` | private state before SQLite, DB/WAL/SHM/lock modes, Windows portability |
+| `src/delegraft/verification.py` | trusted controller, read-only/no-network child, digest binding |
+| `src/delegraft/manager.py` | policy gate, containment recovery, blackbox verification, telemetry |
+| `src/delegraft/adapters/opencode.py` | containment launch, process termination, Windows `.py` path |
+| `src/delegraft/adapters/acp.py` | process termination; ACP remains experimental |
+| `src/delegraft/mcp_server.py` | profile selection, fail-closed containment, local IPC gating |
+| `src/delegraft/cli.py` | config/blackbox flags, state validation, platform doctor |
+| `src/delegraft/ownership.py` | portable lock delegation |
+
+## Trust boundaries
+
+- Observe is default; Trusted Local is explicit and not an OS sandbox.
+- Protected profiles must fail closed when containment/sandbox/network
+  capabilities are absent. No automatic fallback.
+- The black-box verifier is the only protected verification path; command mode
+  is Trusted Local convenience.
+- State and verifier artifacts must not be worker-writable in a protected mode.
+- Windows/macOS ACL, sandbox and network backends are not verified yet.
+- A green CI install/import job is not a security proof.
+
+## Security-sensitive questions for independent review
+
+1. Does `recover_leases()` ever risk killing a process not solely owned by
+   Delegraft, including forged markers, PID reuse, active owners and the
+   intent/active crash window?
+2. Are POSIX file mode/uid checks and Windows `icacls` usage sufficient for the
+   claimed state guarantees? What must be narrowed?
+3. Does black-box verification actually prevent worker influence over the
+   controller, cases, workspace and pass/fail decision? What residual races
+   remain?
+4. Is `TRUSTED_LOCAL` policy still explicitly non-sandboxed and fail-closed?
+5. Are Windows imports and process/lock/IPC paths genuinely portable, or only
+   untested surface?
+6. Does the platform capability report ever claim a guarantee it has not probed?
+7. Is the cross-platform CI matrix meaningful, and which skips must be treated
+   as unverified security rather than success?
+8. What is the acceptable P0.5 egress/credential boundary for Linux Preview?
+
+## Evidence
+
+- Local: 104 tests passing (Linux, including real bubblewrap/cgroup).
+- Hosted quality CI: fewer tests with explicit capability skips.
+- `scripts/e2e_preview.py`: deterministic MCP → task → verification failure →
+  repair → acceptance → apply → rollback; not a model call.
+- Negative tests: state symlink/mode/prompt-output, cgroup forged/active/crash,
+  external-file/network/detached-child, fake verification report.
+- Compatibility matrix: `docs/COMPATIBILITY.md`.
+- Platform audit: `docs/development/platform-audit.md`.
+
+## Known limitations
+
+macOS and Windows protected backends are planned, not implemented. Windows ARM64
+has no runner. Linux authenticated OpenCode still lacks an externally enforced
+egress/credential boundary. ACP is experimental and MCP approval is not human
+consent. Full DLP and independent audit remain open.

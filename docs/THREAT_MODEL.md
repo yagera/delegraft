@@ -41,3 +41,22 @@ egress policy is implemented. A worker-readable credential remains extractable.
 P0.5 is blocked on a separately authorised identity and an external network
 boundary; environment proxy variables and client permission decisions are not
 treated as enforcement.
+
+## Cross-platform trust boundaries
+
+The domain core and task lifecycle are portable, but security guarantees are
+capability-specific. Linux uses bubblewrap/cgroup v2 for offline sandboxing and
+containment. macOS and Windows currently have no implemented protected execution
+backend; protected profiles must fail closed rather than silently fall back to
+Trusted Local. Windows ACLs and reparse points are not equivalent to POSIX
+uid/mode checks; the Windows filesystem backend is partial until verified.
+Unix-domain-socket cancellation is POSIX-only; Windows base operation must not
+depend on it.
+
+A successful import, CLI start or CI job is not evidence of filesystem, network
+or credential isolation. Each platform requires its own negative tests before
+any claim of protected execution. Docker, WSL2, Hyper-V and Virtualization
+frameworks are optional candidate backends, not base-installation requirements.
+
+The platform dependency map is `docs/development/platform-audit.md` and the
+evidence matrix is `docs/COMPATIBILITY.md`.
