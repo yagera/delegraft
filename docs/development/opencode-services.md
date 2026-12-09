@@ -15,6 +15,12 @@ The failure is a service-discovery/port conflict, not an authentication
 failure. Do not stop or kill the main OpenCode service: it may be serving the
 current development session.
 
+## Confirmed status: standalone login completed
+
+The user completed interactive login with `--standalone`; `auth list` now
+reports `OpenCode Personal stored`. The main managed service remained on its
+original port and was not stopped or reconfigured.
+
 ## Selected approach: standalone, not a second managed service
 
 Use a foreground/standalone server for the separate identity:
@@ -72,3 +78,11 @@ do not mount the user's main HOME/SSH/Codex/OpenCode database, and disclose that
 the provider credential is worker-readable if the worker can read the identity
 directory. A broker can keep a credential outside the worker only if it is
 implemented as a separate trusted credential service; that is not current.
+
+## Current authorization state
+
+The user completed `opencode --standalone auth login` for the separate identity.
+`auth list` reports `OpenCode Personal stored`; the catalog includes
+`opencode/deepseek-v4.1-flash-free`. This is an authorization status, not proof
+of entitlement, and not consent for live generation. The main service remains
+untouched.

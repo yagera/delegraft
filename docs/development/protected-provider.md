@@ -91,9 +91,13 @@ The test also verifies that a host mock port and a synthetic host file are not
 reachable/visible from the sandbox. HTTP is used for the mock; HTTPS CONNECT is
 implemented as an opaque tunnel and cannot inspect encrypted content.
 
-This is a PoC, not a live-provider authorization. The separate identity has not
-been authenticated by the user; no real OpenCode database or credentials were
-copied or read.
+This is a PoC, not a live-provider authorization. The separate identity has now been authenticated interactively with
+`opencode --standalone auth login`; the main service was untouched. The
+`opencode/deepseek-v4.1-flash-free` catalog entry is available, but entitlement
+is not proven until an explicit live generation. Official Console documentation
+lists the inference endpoint as
+`https://opencode.ai/inference/openai/v1/chat/completions` (host
+`opencode.ai:443`).
 
 ## Current implementation files
 

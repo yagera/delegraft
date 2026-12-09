@@ -3,8 +3,9 @@
 HEAD: current branch HEAD (see `REPOSITORY_STATUS`/`git rev-parse HEAD`)
 Branch: `feat/opencode-transport-storage`
 PR: #1, Draft
-Status: Linux protected-egress PoC and OpenCode service isolation; live provider
-test not yet run. Do not treat this as Preview readiness.
+Status: Linux protected-egress PoC, standalone service isolation and separate
+authenticated OpenCode identity; live provider test not yet run. Do not treat
+this as Preview readiness.
 
 ## Architecture
 
@@ -60,8 +61,9 @@ fallback to Trusted Local.
 
 ## Known limitations / blockers
 
-1. Separate identity is not authenticated. `auth list` under identity returns
-   `No authenticated integrations`.
+1. Separate identity is authenticated (`OpenCode Personal stored`); the free
+   model `opencode/deepseek-v4.1-flash-free` is in the catalog. Entitlement is
+   not proven until an explicit live generation.
 2. No real-provider protected E2E, no model call, no usage evidence.
 3. No independent security audit.
 4. Egress broker is a PoC; no redirect/body-DLP/volume policy; CONNECT opaque.
@@ -82,7 +84,8 @@ fallback to Trusted Local.
 ```
 
 `tests/test_egress.py` uses a local mock provider and actual OpenCode 2.4.4
-inside bubblewrap. It does not call a real model. It checks direct host port,
+inside bubblewrap. It does not call a real model. The authenticated identity is
+not used by tests. It checks direct host port,
 public IP, DNS, outside-file access, broker denial, malformed/oversized requests,
 cgroup cleanup and TaskManager acceptance.
 

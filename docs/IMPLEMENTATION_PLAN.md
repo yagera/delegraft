@@ -42,3 +42,19 @@ Cross-platform core work proceeds alongside Linux Preview hardening:
 6. Do not call Preview cross-platform until the compatibility matrix contains
    verified evidence for each platform. A Linux-only Preview may be completed
    first, but must be named Linux-specific.
+
+## Post-Preview product priorities
+
+After Personal Developer Preview, do not wait for v1.0 to test demand. Sequence:
+dogfooding Delegraft on itself; simple installation/connection; minimal
+Benchmark Engine; first measurable context optimizations; basic TUI; Web Studio
+and Mission Control; first external users; ecosystem expansion driven by
+measurements and feedback.
+
+The primary metric is cost per successfully completed, independently verified
+task, including all attempts, review, repair, verification and optimization.
+Track success rate, observed tokens, cache usage, latency, manual interventions,
+repair attempts, resource usage and time to verified result. Compare vanilla,
+static optimization and adaptive optimization on reproducible tasks. Do not mix
+API cost, estimated cost, subscription usage and unknown cost, and never present
+demonstration values as benchmark results.

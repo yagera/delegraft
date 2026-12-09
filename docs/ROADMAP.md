@@ -87,3 +87,76 @@ Objects/AppContainer, WSL2, Hyper-V) are capability-detected and fail closed.
 Distribution targets: pip, pipx, uv tool, Python wheels, optional Homebrew on
 macOS/Linux, optional WinGet/Scoop on Windows and standalone binaries where
 justified. No release artifacts are produced during Preview.
+
+## Universal agent teams
+
+The long-term product must allow arbitrary user-defined teams and workflows:
+single-agent or multi-agent, mixed providers, different roles, models, runtimes,
+reasoning settings, instructions, context policies, budgets, permissions and
+execution policies. Sequential, parallel, review and repair execution must be
+selectable. Preserve separate entities: Agent, Model, Provider, Runtime,
+Transport, Role, Session, Task and Attempt. One provider/model may serve several
+independent agents when technical and provider terms permit.
+
+Potential integrations (not claims of support): Codex, Claude Code, OpenCode,
+Cursor, Kimi CLI, Qwen Code, Gemini CLI, Aider, Cline, Roo Code, custom agents,
+OpenAI/Anthropic APIs, OpenAI-compatible APIs, DeepSeek, Qwen, Mistral, Kimi,
+GLM, Gemini, OpenRouter, Ollama, LM Studio, llama.cpp, vLLM, SGLang and custom
+inference servers. Every integration requires verified official interfaces,
+capabilities, licences, authentication and provider limits.
+
+## Mission Control and visual product
+
+One structured event stream feeds Web Studio, Desktop Studio, TUI, CLI, IDE and
+API Gateway. Mission Control must show real agent state, model/provider/role,
+task, dependency graph, parallel execution, stages, messages, tool calls,
+changed files, diff, tests, review, repair, permission requests, tokens, costs,
+duration, errors, cancellation and recovery. Never invent internal reasoning.
+
+Planned interaction surfaces: Team Builder, Workflow Builder, Mission Control,
+Context X-Ray, Prompt Studio, Strategy Lab, Agent Arena, Replay Studio, Time
+Machine, Strategy DNA, Project Dashboard, Optimization Autopilot, Focus Mode,
+Live Intervention, Agent Timeline, Session Recovery, Local Only Mode; Simple,
+Professional and Expert modes.
+
+Delegraft Studio V3 design reference: Carbon #141614, Graphite #1B1E1B, Copper
+#E7A36C, Chalk #E9E9DF, Sage #A4BF94, original logo, professional typography,
+compact navigation, Russian/English, light/dark themes, progressive disclosure,
+subtle animation, responsive layout and no unnecessary nested scrollbars. UI
+implementation is not started.
+
+Web Studio is local-first and browser-based; Desktop Studio is a future
+Linux/macOS/Windows app; TUI is a full agent workspace; all share the same core,
+state, policy, approval and budget boundaries. An outbound adapter layer must
+support verified control of Codex, Claude Code and other agents. Universal API
+Gateway may connect Open WebUI when compatibility is verified.
+
+## Optimization ecosystem
+
+Keep plans for RTK, Graphify, Semble, Ponytail, Headroom, ContextFreeze, Schema
+Lens, Semantic Filter and Memory MCP Server. Each integration requires verified
+project identity, repository, licence, API, security, platform compatibility and
+measurable benefit. Do not add an optimizer merely to increase integration count.
+Preserve Context Compiler, Optimizer Registry, Adaptive Engine, ROI Engine,
+Interaction Graph, Integrity Guard, Benchmark Engine, Evidence-Based
+Optimization, Safe Adaptive Rollout, Drift Detection, Cross-Agent Learning,
+Counterfactual Replay, Failure Knowledge Base and Project Memory.
+
+## Product priorities after Preview
+
+1. Dogfooding Delegraft on Delegraft.
+2. Simple installation and connection.
+3. Minimal Benchmark Engine.
+4. First measurable context optimizations.
+5. Basic TUI.
+6. Web Studio and Mission Control.
+7. First external users.
+8. Ecosystem expansion based on measurements and feedback.
+
+Primary economic metric: full attributable cost per successfully completed,
+independently verified task, including attempts, review, repair, verification
+and optimization. Secondary metrics: success rate, observed tokens, cache usage,
+latency, manual interventions, repair attempts, resource usage and time to
+verified result. Compare vanilla, static optimization and adaptive optimization
+on reproducible tasks. Never present demonstration numbers as benchmark results;
+never mix API cost, estimated cost, subscription usage and unknown cost.

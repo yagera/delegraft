@@ -64,3 +64,24 @@ x86_64 and architectural Windows ARM64 compatibility. Docker, VM and WSL2
 execution are optional backends, not base-installation requirements. The current
 map is `docs/development/platform-audit.md`; the evidence matrix is
 `docs/COMPATIBILITY.md`.
+
+## Universal product core
+
+The long-term core separates Agent, Model, Provider, Runtime, Transport, Role,
+Session, Task and Attempt. CLI, MCP, ACP, SDK, TUI, Desktop, Web Studio and API
+Gateway must use the same Task Manager, event stream, policy and persistent state.
+Outbound orchestrator adapters are separate from the MCP bridge: an MCP client
+calling Delegraft does not grant Delegraft control of that client. Capability
+negotiation must describe actual support.
+
+A single structured real-time event stream feeds Mission Control. It must expose
+actual events and summaries, not invented model reasoning. User-defined teams,
+mixed providers, sequential/parallel workflows, context policies, budgets,
+permissions, approval and review are shared-core concerns, not UI-local logic.
+
+Delegraft Studio V3 is the design reference (Carbon/Graphite/Copper/Chalk/Sage,
+compact navigation, Russian/English, light/dark, progressive disclosure, no
+unnecessary nested scrollbars). Web Studio is local-first; Desktop Studio is a
+future cross-platform app; TUI is a full workspace. No UI bypasses policies,
+approvals or budgets. All these surfaces remain roadmap requirements; no UI is
+implemented in the current stage.
