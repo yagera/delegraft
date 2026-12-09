@@ -48,7 +48,7 @@ Module responsibilities are listed in `AGENTS.md`.
 
 ## Current implementation state
 
-- Baseline before this handover update: 75 tests. The current suite has 104 tests; the hosted CI runner reports fewer tests because it lacks the local cgroup/bubblewrap capabilities; the cross-platform matrix passes on Ubuntu, macOS Apple Silicon/Intel and Windows x86_64. Use the latest `## Current state` and actual local output.
+- Baseline before this handover update: 75 tests. The current suite has 112 tests; the hosted CI runner reports fewer tests because it lacks the local cgroup/bubblewrap capabilities; the cross-platform matrix passes on Ubuntu, macOS Apple Silicon/Intel and Windows x86_64. Use the latest `## Current state` and actual local output.
 - State directory and SQLite/WAL/SHM/lock hardening is implemented in `state.py`.
 - Black-box verification can be selected through CLI/MCP and is bound to the patch digest.
 - Worker processes can be placed in an owned cgroup lease; stale leases are recovered at manager startup with strict identity checks.
@@ -63,7 +63,7 @@ Module responsibilities are listed in `AGENTS.md`.
 2. **P0.2 Protected verification** — black-box controller integrated; command-mode verification remains trusted-local only.
 3. **P0.3 Containment and crash recovery** — cgroup worker containment and stale-lease recovery implemented; full protected worker path still depends on P0.5.
 4. **P0.4 Configuration and profiles** — integrated; expand integration tests as needed.
-5. **P0.5 Authorised isolated OpenCode** — blocked: requires a user-created separate OpenCode identity and an externally enforced egress policy. Do not claim completion without a live protected test.
+5. **P0.5 Authorised isolated OpenCode** — deterministic broker/bubblewrap/OpenCode mock PoC implemented; still requires a user-authenticated separate identity and a real-provider protected live test. Do not claim completion without that evidence.
 6. **P0.6 Approval policy and ACP** — proposal only; production ACP must remain disabled until real properties are verified.
 7. **P0.7 Telemetry** — last-step and aggregate observations are separated; completeness remains explicitly unknown.
 8. **P0.8 Reproducible E2E** — deterministic scenario and live consent protocol; live execution requires user approval.

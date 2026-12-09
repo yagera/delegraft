@@ -60,3 +60,19 @@ frameworks are optional candidate backends, not base-installation requirements.
 
 The platform dependency map is `docs/development/platform-audit.md` and the
 evidence matrix is `docs/COMPATIBILITY.md`.
+
+## Egress broker PoC boundary
+
+The experimental protected path places the worker in a bubblewrap network
+namespace with no host route and exposes a loopback bridge to a trusted Unix
+socket broker. The broker pins allowed destinations at startup, rejects IP
+literals/localhost/IPv6/unlisted hosts/private resolutions, and is not a
+general TCP proxy. Deterministic tests use a local mock provider; this is not a
+live provider authorization.
+
+HTTPS CONNECT is opaque: TLS content, redirects and data volume inside an
+allowed TLS session cannot be inspected by the broker. The allowlist bounds the
+destination, not exfiltration through that destination. A worker that can read
+the provider credential can still use it; the separate identity must be
+authenticated by the user and its credential exposure disclosed. No live test
+has been authorized. macOS/Windows protected backends are absent.

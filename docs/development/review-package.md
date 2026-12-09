@@ -90,3 +90,31 @@ Worktree registration comparison is path-normalized. macOS `/var` vs
 
 Protected execution remains Linux-only; macOS/Windows jobs prove portable
 core/CLI/MCP/SQLite/Git behavior, not sandbox security.
+
+## Protected egress PoC and review fixes
+
+New files: `src/delegraft/egress.py`, `src/delegraft/egress_bridge.py`,
+`src/delegraft/sandbox_launcher.py`,
+`src/delegraft/adapters/protected_opencode.py`, `tests/test_egress.py`.
+
+Security-sensitive questions:
+
+- Does the Unix-socket broker truly prevent direct IP, DNS, IPv6, localhost,
+  redirect and proxy-bypass destinations? The deterministic tests cover the
+  broker and a real bubblewrap/OpenCode mock path, but not a live provider.
+- Is the sandbox-side bridge trustworthy and immutable? It is bind-mounted
+  read-only, but the same-user worker can connect to it; the broker still owns
+  the destination allowlist.
+- HTTPS CONNECT is opaque. The allowlist controls the destination, not the
+  encrypted payload or exfiltration volume.
+- Does `ProtectedOpenCodeAdapter` mount only the workspace, identity, runtime,
+  broker socket and executable? It uses `--unshare-all`, cgroup lease, no user
+  HOME and no host network. A real identity and live provider still require
+  user authorization.
+- `WindowsFilesystemSecurity.private_regular_file` now fails closed instead of
+  claiming ACL privacy. Windows ACL verification remains a separate task.
+- Capability detection now separates detected/available/runtime-verified and
+  reports no runtime security guarantee in read-only doctor.
+
+Review status: protected live E2E not run; separate identity not authenticated;
+no independent audit.

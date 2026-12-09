@@ -46,7 +46,7 @@ platform; skipped security tests are not evidence.
 | Git worktree | VERIFIED | NOT TESTED | VERIFIED (CI) | VERIFIED (CI) | VERIFIED (CI) | PLANNED |
 | SQLite state/recovery | VERIFIED | NOT TESTED | VERIFIED (CI) | VERIFIED (CI) | VERIFIED (CI) | PLANNED |
 | Trusted Local execution | PARTIAL (host authority, cgroup) | NOT TESTED | UNSUPPORTED until containment | UNSUPPORTED until containment | UNSUPPORTED until containment | PLANNED |
-| Protected black-box verification | VERIFIED locally (bubblewrap/cgroup) | NOT TESTED | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | PLANNED |
+| Protected black-box verification | PARTIAL (deterministic mock + local bwrap/cgroup; no live provider) | NOT TESTED | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | PLANNED |
 | Worker process containment | VERIFIED locally (cgroup v2) | NOT TESTED | PLANNED (POSIX group only) | PLANNED | PLANNED (Job Objects) | PLANNED |
 | Filesystem isolation | PARTIAL (bubblewrap) | PARTIAL | PLANNED | PLANNED | PLANNED (AppContainer/VM) | PLANNED |
 | Network isolation | PARTIAL (offline bubblewrap only) | PARTIAL | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED | PLANNED |
@@ -62,7 +62,7 @@ security claim.
 
 ## Current test evidence
 
-Local Linux: 104 tests (including real bubblewrap/cgroup probes).
+Local Linux: 112 tests (including real bubblewrap/cgroup probes and the protected egress mock PoC).
 Platform CI on the current branch:
 
 - Ubuntu: 85 tests, 7 skipped.

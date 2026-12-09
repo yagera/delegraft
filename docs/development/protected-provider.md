@@ -70,3 +70,38 @@ Common logic must be platform-neutral: an allowlisted destination policy,
 credential source, consent and audit model, plus a fail-closed capability
 check. Enforcement belongs to a backend. Setting `HTTP_PROXY`, `HTTPS_PROXY` or
 similar variables is never sufficient.
+
+## Minimal PoC result (deterministic, no provider or credentials)
+
+A trusted Unix-socket egress broker and a sandbox-side loopback bridge were
+implemented and exercised with installed OpenCode 2.4.4 and a local mock
+OpenAI-compatible provider. The flow is:
+
+```text
+OpenCode in bwrap network namespace
+  -> 127.0.0.1:18080 bridge in sandbox
+  -> /run/egress.sock (trusted host broker)
+  -> pinned mock-provider.test upstream
+```
+
+The child network namespace has no host route. The broker accepts only exact
+allowlisted `host:port` destinations, rejects IP literals, localhost, IPv6,
+unlisted hosts, private upstream resolutions and arbitrary CONNECT tunnels.
+The test also verifies that a host mock port and a synthetic host file are not
+reachable/visible from the sandbox. HTTP is used for the mock; HTTPS CONNECT is
+implemented as an opaque tunnel and cannot inspect encrypted content.
+
+This is a PoC, not a live-provider authorization. The separate identity has not
+been authenticated by the user; no real OpenCode database or credentials were
+copied or read.
+
+## Current implementation files
+
+- `src/delegraft/egress.py` — trusted broker, exact destination policy,
+  HTTP forwarding and opaque CONNECT tunnels;
+- `src/delegraft/egress_bridge.py` — sandbox-side TCP-to-Unix bridge;
+- `src/delegraft/sandbox_launcher.py` — starts the bridge then execs OpenCode;
+- `src/delegraft/adapters/protected_opencode.py` — bubblewrap/cgroup/egress
+  adapter, separate identity mounts, black-box verification remains external;
+- `tests/test_egress.py` — broker negatives and real OpenCode mock-provider
+  sandbox test.

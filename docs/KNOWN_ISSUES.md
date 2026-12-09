@@ -38,3 +38,18 @@ verified; Windows Job Objects, named pipes, Credential Manager and WFP are
 planned. macOS Keychain, sandbox/VM and containment backends are planned.
 Windows ARM64 is an architectural target without a CI runner or real evidence.
 Do not treat a green install/import job as a security guarantee.
+
+The protected egress PoC is deterministic and mock-only. It proves that
+installed OpenCode 2.4.4 honors an HTTP proxy and can reach a trusted
+Unix-socket broker through a sandbox loopback bridge, while direct host/network
+and a synthetic outside file are unavailable. It does not prove live provider
+authentication, credential safety or complete HTTPS content control. CONNECT is
+an opaque tunnel; an allowed TLS destination may still permit exfiltration. The
+separate OpenCode identity has not been authenticated.
+
+The Windows filesystem backend now refuses to claim ACL privacy in
+`private_regular_file`; `icacls /inheritance:r` does not remove every
+pre-existing explicit ACE. Windows protected modes remain fail-closed and
+Windows ACL verification is a separate task. Read-only capability detection
+reports `runtime_verified=()`; detected bubblewrap/cgroup dependencies are not
+security guarantees.

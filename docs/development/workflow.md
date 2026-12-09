@@ -65,3 +65,27 @@ For a deterministic end-to-end check that does not call a model:
 ```
 
 Live mode requires explicit consent and `--confirm-live`; see `docs/development/e2e-preview.md`. Do not run live or paid calls without approval.
+
+## Experimental protected egress path
+
+The protected path is explicit and currently Linux/bubblewrap-only. It requires
+a private separate identity, a host-pinned destination allowlist and black-box
+verification. It is not selected by default and must not be used with a live
+provider until the separate identity is authenticated and the user consents.
+
+```sh
+.venv/bin/delegraft mcp serve --trusted-local --protected-egress \
+  --project /path/to/project --worktrees /path/outside/project \
+  --identity /absolute/private/delegraft-identity \
+  --allow api.provider.example:443 \
+  --verification-mode blackbox --blackbox-program main.py \
+  --blackbox-cases /path/outside/worktrees/cases.json
+```
+
+The broker pins the allowlisted destination, the worker runs in a network
+namespace with no host route and reaches a Unix-socket broker through a
+sandbox-loopback bridge. IP literals, localhost, IPv6, unlisted hosts and
+arbitrary CONNECT are denied. HTTPS CONNECT is opaque; the allowlist controls
+the destination, not encrypted content. The separate identity is not yet
+authenticated by the project; obtain user consent and use the documented
+`opencode auth login` command with private XDG roots.
