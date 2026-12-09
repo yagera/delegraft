@@ -18,3 +18,13 @@ class UnavailableContainment(ContainmentBackend):
 
     def recover(self, state_dir: Path) -> list[dict]:
         return []
+
+
+class UnavailableSandbox:
+    name = "unsupported"
+
+    def available(self) -> bool:
+        return False
+
+    def run(self, workspace, argv, timeout, *, state_dir, readonly_workspace):
+        raise PlatformSecurityError("Sandbox execution is unavailable on this platform")

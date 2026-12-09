@@ -53,6 +53,38 @@ class LocalIPC(Protocol):
 
 
 @dataclass(frozen=True)
+class SandboxResult:
+    argv: tuple[str, ...]
+    exit_code: int | None
+    output: bytes
+    truncated: bool
+    duration_seconds: float
+    timed_out: bool
+
+
+class SandboxBackend(Protocol):
+    name: str
+
+    def available(self) -> bool: ...
+
+    def run(
+        self,
+        workspace: Path,
+        argv: tuple[str, ...],
+        timeout: float,
+        *,
+        state_dir: Path | None,
+        readonly_workspace: bool,
+    ) -> SandboxResult: ...
+
+
+class NetworkIsolationBackend(Protocol):
+    name: str
+
+    def available(self) -> bool: ...
+
+
+@dataclass(frozen=True)
 class PlatformInfo:
     system: str
     release: str

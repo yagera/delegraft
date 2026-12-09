@@ -116,7 +116,8 @@ def verify_blackbox(
     This supports deterministic CLI contracts, not arbitrary test frameworks or
     guarantees against solutions hard-coding the selected cases.
     """
-    from delegraft.isolation import _run_offline
+    from delegraft.isolation import IsolationUnavailable
+    from delegraft.platform.factory import get_sandbox_backend
 
     root = workspace.resolve(strict=True)
     relative = Path(program)
@@ -127,6 +128,9 @@ def verify_blackbox(
         raise ValueError("Program escapes workspace or is not a file")
     if not cases or len(cases) > 100 or timeout <= 0 or timeout > 60:
         raise ValueError("Invalid verification limits")
+    sandbox = get_sandbox_backend()
+    if not sandbox.available():
+        raise IsolationUnavailable("A protected sandbox backend is unavailable")
     start = time.monotonic()
     for args, expected in cases:
         if (
@@ -147,7 +151,7 @@ def verify_blackbox(
             "/workspace/" + relative.as_posix(),
             *args,
         )
-        result = _run_offline(
+        result = sandbox.run(
             root, command, timeout, state_dir=state_dir, readonly_workspace=True
         )
         if (

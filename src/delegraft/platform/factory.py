@@ -14,7 +14,7 @@ from delegraft.platform.filesystem import (
 from delegraft.platform.ipc import UnsupportedLocalIPC, UnixSocketIPC
 from delegraft.platform.paths import PlatformPaths
 from delegraft.platform.process import NativeProcessController
-from delegraft.platform.unavailable import UnavailableContainment
+from delegraft.platform.unavailable import UnavailableContainment, UnavailableSandbox
 
 
 @lru_cache(maxsize=1)
@@ -56,3 +56,12 @@ def get_containment_backend() -> ContainmentBackend:
 
         return LinuxCgroupBackend()
     return UnavailableContainment()
+
+
+def get_sandbox_backend():
+    capabilities = get_capabilities()
+    if sys.platform.startswith("linux") and capabilities.sandbox == "bubblewrap":
+        from delegraft.platform.linux.sandbox import LinuxBubblewrapSandbox
+
+        return LinuxBubblewrapSandbox()
+    return UnavailableSandbox()
