@@ -4,10 +4,16 @@ from contextlib import asynccontextmanager
 
 from mcp.server.fastmcp import FastMCP
 from delegraft.adapters.opencode import OpenCodeAdapter, OpenCodeConfig
+from delegraft.adapters.protected_opencode import ProtectedOpenCodeAdapter
 from delegraft.manager import TaskManager
 from delegraft.control import start_control, close_control
 from delegraft.isolation import IsolationUnavailable
-from delegraft.platform.factory import get_containment_backend, get_local_ipc, get_paths
+from delegraft.platform.factory import (
+    get_containment_backend,
+    get_local_ipc,
+    get_paths,
+    get_sandbox_backend,
+)
 from delegraft.profiles import ExecutionProfile
 from delegraft.workspace import WorkspaceError
 
@@ -23,8 +29,17 @@ async def lifespan(_server):
         raise RuntimeError(
             "Trusted Local requires an available process-containment backend"
         )
-    adapter = (
-        OpenCodeAdapter(
+    protected = server_settings.get("protected") if server_settings else None
+    if protected is not None:
+        if not get_sandbox_backend().available():
+            raise RuntimeError(
+                "Protected execution requires an available sandbox backend"
+            )
+        adapter = ProtectedOpenCodeAdapter(protected)
+    elif server_settings:
+        # Direct adapter construction is an accepted MVP limitation; a full
+        # adapter registry is deferred until after Preview.
+        adapter = OpenCodeAdapter(
             OpenCodeConfig(
                 executable=server_settings["executable"],
                 timeout_seconds=server_settings["timeout"],
@@ -33,16 +48,18 @@ async def lifespan(_server):
                 contain=True,
             )
         )
-        if server_settings
-        else OpenCodeAdapter()
-    )
+    else:
+        adapter = OpenCodeAdapter()
     if server_settings:
         manager = TaskManager(
             state_dir,
             adapter,
-            profile=ExecutionProfile.TRUSTED_LOCAL,
+            profile=ExecutionProfile.SANDBOXED
+            if protected is not None
+            else ExecutionProfile.TRUSTED_LOCAL,
             project_allowed=True,
-            trusted_local_consent=True,
+            backend_verified=protected is not None,
+            trusted_local_consent=protected is None,
             max_repair_rounds=server_settings.get("max_repair_rounds", 3),
         )
         manager.execution_settings = server_settings

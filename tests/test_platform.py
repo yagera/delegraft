@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from delegraft.platform.contracts import PlatformSecurityError
 from delegraft.platform.factory import (
     get_capabilities,
     get_executables,
@@ -23,6 +24,9 @@ class PlatformLayerTests(unittest.TestCase):
         if not capabilities.protected_verification:
             self.assertFalse(capabilities.protected_verification)
         self.assertIsInstance(capabilities.as_dict(), dict)
+        self.assertEqual(capabilities.runtime_verified, ())
+        self.assertFalse(capabilities.protected_verification)
+        self.assertIn("bubblewrap", capabilities.detected + capabilities.unsupported)
 
     def test_paths_honour_explicit_overrides(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -58,6 +62,14 @@ class PlatformLayerTests(unittest.TestCase):
             prepared = get_file_security().prepare_directory(state, create=True)
             self.assertEqual(prepared, state)
             self.assertTrue(state.is_dir())
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL semantics")
+    def test_windows_acl_private_file_is_not_claimed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "state"
+            path.write_text("synthetic")
+            with self.assertRaises(PlatformSecurityError):
+                get_file_security().private_regular_file(path)
 
     def test_local_ipc_capability_is_explicit(self):
         self.assertIn(get_local_ipc().name, {"unix-socket", "unsupported"})

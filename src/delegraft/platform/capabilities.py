@@ -29,6 +29,10 @@ class PlatformCapabilities:
     secure_state_storage: str
     protected_verification: bool
     crash_recovery: bool
+    detected: tuple[str, ...] = ()
+    available: tuple[str, ...] = ()
+    runtime_verified: tuple[str, ...] = ()
+    unsupported: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
 
     def as_dict(self) -> dict:
@@ -100,7 +104,40 @@ def detect_capabilities() -> PlatformCapabilities:
         if not windows
         else "windows-credential-manager-planned",
         secure_state_storage="posix-mode" if not windows else "windows-acl-partial",
-        protected_verification=bool(bwrap and cgroup),
-        crash_recovery=bool(cgroup),
+        # Read-only detection is not a security guarantee. Runtime probes
+        # must populate runtime_verified explicitly.
+        protected_verification=False,
+        crash_recovery=False,
+        detected=tuple(
+            name
+            for name, present in (
+                ("bubblewrap", bool(bwrap)),
+                ("cgroup-v2", bool(cgroup)),
+                ("unix-socket", hasattr(socket, "AF_UNIX")),
+                ("windows-acl", windows),
+            )
+            if present
+        ),
+        available=tuple(
+            name
+            for name, present in (
+                ("bubblewrap", bool(bwrap)),
+                ("cgroup-v2", bool(cgroup)),
+                ("unix-socket", not windows and hasattr(socket, "AF_UNIX")),
+                ("windows-acl", windows),
+            )
+            if present
+        ),
+        runtime_verified=(),
+        unsupported=tuple(
+            name
+            for name, unsupported in (
+                ("bubblewrap", not bool(bwrap)),
+                ("cgroup-v2", not bool(cgroup)),
+                ("unix-socket", windows),
+                ("windows-acl", not windows),
+            )
+            if unsupported
+        ),
         notes=tuple(notes),
     )

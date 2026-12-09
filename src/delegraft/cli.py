@@ -86,6 +86,21 @@ def main() -> None:
     serve_parser.add_argument(
         "--blackbox-cases", help="Trusted JSON cases file outside the project"
     )
+    serve_parser.add_argument(
+        "--protected-egress",
+        action="store_true",
+        help="Use the protected bubblewrap/egress-broker path; requires --trusted-local",
+    )
+    serve_parser.add_argument(
+        "--identity", help="Private separate OpenCode identity root"
+    )
+    serve_parser.add_argument(
+        "--allow",
+        action="append",
+        default=[],
+        help="Allowed provider destination HOST:PORT (repeatable)",
+    )
+    serve_parser.add_argument("--bwrap", default="bwrap", help="bubblewrap executable")
     serve_parser.add_argument("--opencode")
     serve_parser.add_argument("--model")
     serve_parser.add_argument("--timeout", type=int)
@@ -377,6 +392,42 @@ def main() -> None:
                     parser.error(f"Invalid blackbox cases: {exc}")
                 settings["blackbox_program"] = args.blackbox_program
                 settings["blackbox_cases"] = cases
+            if args.protected_egress:
+                if args.verification_mode != "blackbox":
+                    parser.error("Protected egress requires blackbox verification")
+                if not args.identity or not args.allow:
+                    parser.error(
+                        "Protected egress requires --identity and at least one --allow HOST:PORT"
+                    )
+                from delegraft.adapters.protected_opencode import (
+                    ProtectedOpenCodeConfig,
+                )
+                from delegraft.egress import Destination, EgressPolicy
+                from delegraft.platform.factory import get_paths
+
+                identity = Path(args.identity).resolve(strict=True)
+                if not identity.is_dir():
+                    parser.error("Identity root must be a directory")
+                destinations = []
+                for value in args.allow:
+                    if value.count(":") != 1:
+                        parser.error(f"Invalid destination (use HOST:PORT): {value}")
+                    host, port_text = value.rsplit(":", 1)
+                    if not port_text.isdigit():
+                        parser.error(f"Invalid destination port: {value}")
+                    try:
+                        destinations.append(Destination(host, int(port_text)))
+                    except ValueError as exc:
+                        parser.error(str(exc))
+                settings["protected"] = ProtectedOpenCodeConfig(
+                    executable=executable,
+                    state_dir=get_paths().state,
+                    policy=EgressPolicy(destinations),
+                    identity_root=identity,
+                    timeout_seconds=float(timeout),
+                    bwrap=args.bwrap,
+                )
+                settings["protected_egress"] = True
             print(
                 "WARNING: Trusted Local runs the agent with your user permissions; it is not an OS sandbox.",
                 file=sys.stderr,
@@ -388,6 +439,9 @@ def main() -> None:
                 args.verifier,
                 args.blackbox_program,
                 args.blackbox_cases,
+                args.identity,
+                args.allow,
+                args.protected_egress,
             )
         ):
             parser.error(

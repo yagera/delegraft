@@ -113,5 +113,8 @@ class WindowsFilesystemSecurity:
         self._restrict(path, directory=False)
 
     def private_regular_file(self, path: Path) -> bool:
+        # The current icacls setup does not remove all pre-existing explicit
+        # ACEs. Do not present a file-mode check as ACL privacy; protected
+        # paths must fail closed until a Windows ACL verifier is implemented.
         self._reject_reparse(path)
-        return path.is_file()
+        raise PlatformSecurityError("Windows ACL privacy is not verified")
