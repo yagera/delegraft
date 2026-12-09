@@ -168,6 +168,9 @@ async def run(
                 "task_id": task_id,
                 "state": accepted["state"],
                 "diff": diff.get("diff", "")[:4096],
+                "session_id": accepted.get("session_id"),
+                "attempt_count": accepted.get("attempt_count"),
+                "duration_seconds": accepted.get("duration_seconds"),
                 "verification_exit": verified["verification_exit"],
                 "provider_usage_last_step": accepted.get("provider_usage_last_step"),
                 "provider_usage_aggregate": accepted.get("provider_usage_aggregate"),
@@ -215,6 +218,7 @@ def main() -> None:
         if result.get("error"):
             print(json.dumps(result, indent=2))
             raise SystemExit(2)
+        source_before_apply = (repo / "main.py").read_text()
         preview = run_cli(
             "task",
             "apply",
@@ -256,6 +260,7 @@ def main() -> None:
                     "mode": "protected-live",
                     "task": result,
                     "apply_digest": digest,
+                    "source_before_apply": source_before_apply.strip(),
                     "applied_main": after_apply.strip(),
                     "rollback_main": after_rollback.strip(),
                     "apply_output": applied.stdout.strip(),
