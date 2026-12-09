@@ -362,6 +362,11 @@ class SandboxEgressTests(unittest.TestCase):
                 f'assert a.connect_ex(("127.0.0.1", {mock.port})) != 0\n'
                 "b = socket.socket(); b.settimeout(.2)\n"
                 'assert b.connect_ex(("1.1.1.1", 53)) != 0\n'
+                "try:\n"
+                '    socket.getaddrinfo("example.com", 80)\n'
+                '    raise AssertionError("DNS unexpectedly available")\n'
+                "except OSError:\n"
+                "    pass\n"
             )
             network = subprocess.run(
                 [*common, "--", "/usr/bin/python3", "-I", "-S", "-c", probe],
