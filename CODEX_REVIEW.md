@@ -1,6 +1,6 @@
 # Codex review package
 
-HEAD: `0fa88fd` (update if the branch moves)
+HEAD: current branch HEAD (see `REPOSITORY_STATUS`/`git rev-parse HEAD`)
 Branch: `feat/opencode-transport-storage`
 PR: #1, Draft
 Status: Linux protected-egress PoC and OpenCode service isolation; live provider
