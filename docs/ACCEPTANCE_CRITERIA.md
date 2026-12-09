@@ -2,7 +2,7 @@
 
 Release requires clean installation, diagnostics, MCP protocol and Codex discovery, actual Codex delegation to OpenCode in an isolated synthetic repository, independent tests and diff review, a confirmed repair cycle, timeout and cancellation, persisted recovery, adapter extensibility, security checks and passing automated tests.
 
-The automated suite is deterministic and does not by itself prove live Codex/OpenCode execution. Historical live observations in `docs/PROJECT_STATUS.md` are not a substitute for a reproducible evidence pack. Real model execution and protected live E2E require explicit user consent and must be reported separately from mock, deterministic integration and real-process tests.
+The automated suite is deterministic and does not by itself prove live Codex/OpenCode execution. The hosted CI runner skips real cgroup/bubblewrap tests; those must be run locally or in a dedicated privileged runner. Historical live observations in `docs/PROJECT_STATUS.md` are not a substitute for a reproducible evidence pack. Real model execution and protected live E2E require explicit user consent and must be reported separately from mock, deterministic integration and real-process tests.
 
 ## Current verification status
 

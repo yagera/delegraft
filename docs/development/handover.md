@@ -48,7 +48,7 @@ Module responsibilities are listed in `AGENTS.md`.
 
 ## Current implementation state
 
-- Baseline before this handover update: 75 tests. The current suite has 98 tests; use the latest `## Current state` in `docs/PROJECT_STATUS.md` and the actual test output.
+- Baseline before this handover update: 75 tests. The current suite has 98 tests; the hosted CI runner reports 79 tests with 7 skips because it lacks the local cgroup/bubblewrap capabilities. Use the latest `## Current state` and actual local output.
 - State directory and SQLite/WAL/SHM/lock hardening is implemented in `state.py`.
 - Black-box verification can be selected through CLI/MCP and is bound to the patch digest.
 - Worker processes can be placed in an owned cgroup lease; stale leases are recovered at manager startup with strict identity checks.
