@@ -399,6 +399,62 @@ class SandboxEgressTests(unittest.TestCase):
             directory.cleanup()
 
 
+class ProtectedCommandTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+
+        if not (shutil.which("bwrap") and shutil.which("opencode")):
+            raise unittest.SkipTest("bwrap and opencode are required")
+
+    def test_command_is_standalone_and_does_not_mount_host_home(self):
+        import shutil
+        from delegraft.adapters.protected_opencode import (
+            ProtectedOpenCodeAdapter,
+            ProtectedOpenCodeConfig,
+        )
+        from delegraft.core import ExecutionRequest
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / "state"
+            state.mkdir(mode=0o700)
+            identity = root / "identity"
+            identity.mkdir(mode=0o700)
+            workspace = root / "workspace"
+            workspace.mkdir(mode=0o700)
+            adapter = ProtectedOpenCodeAdapter(
+                ProtectedOpenCodeConfig(
+                    executable=shutil.which("opencode") or "opencode",
+                    state_dir=state,
+                    policy=EgressPolicy(
+                        [
+                            Destination(
+                                "mock-provider.test", 80, upstream=("127.0.0.1", 9)
+                            ),
+                        ]
+                    ),
+                    identity_root=identity,
+                    timeout_seconds=10,
+                )
+            )
+            adapter._broker_socket = state / "egress.sock"
+            command = adapter._command(
+                ExecutionRequest("task", "attempt", "hello", workspace, "mock/mock"),
+                workspace,
+            )
+            self.assertIn("--unshare-all", command)
+            self.assertIn("--standalone", command)
+            self.assertIn("/run/launcher.py", command)
+            self.assertIn("HTTP_PROXY", command)
+            self.assertNotIn("--server", command)
+            self.assertIn("--bind", command)
+            self.assertIn(str(identity), command)
+            self.assertIn("/identity", command)
+            self.assertIn("HOME", command)
+            self.assertIn("/identity/home", command)
+
+
 class ProtectedTaskManagerTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):

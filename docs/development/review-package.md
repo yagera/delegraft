@@ -118,3 +118,13 @@ Security-sensitive questions:
 
 Review status: protected live E2E not run; separate identity not authenticated;
 no independent audit.
+
+## OpenCode service isolation addition
+
+`opencode --standalone auth list` was verified under the isolated identity
+environment while the user's main managed service remained on its original
+port. The selected Delegraft path uses `--standalone` for auth and protected
+execution; no second managed service or shared port is required. `tests/test_services.py`
+checks this regression. `tests/test_egress.py::ProtectedCommandTests` checks
+that the protected command uses `--standalone`, mounts `/identity` rather than
+the host HOME, and contains no `--server` URL.

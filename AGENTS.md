@@ -68,7 +68,7 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e '.[dev]'
 .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/ruff check src tests scripts
-.venv/bin/ruff format --check src/delegraft/security.py src/delegraft/storage.py src/delegraft/usage.py src/delegraft/state.py src/delegraft/cgroups.py src/delegraft/platform src/delegraft/egress.py src/delegraft/egress_bridge.py src/delegraft/sandbox_launcher.py src/delegraft/adapters/protected_opencode.py tests/test_egress.py tests/test_security.py tests/test_storage.py tests/test_usage.py tests/test_state.py tests/test_cgroups.py tests/test_e2e_preview.py tests/test_platform.py
+.venv/bin/ruff format --check src/delegraft/security.py src/delegraft/storage.py src/delegraft/usage.py src/delegraft/state.py src/delegraft/cgroups.py src/delegraft/platform src/delegraft/egress.py src/delegraft/egress_bridge.py src/delegraft/sandbox_launcher.py src/delegraft/adapters/protected_opencode.py tests/test_egress.py tests/test_security.py tests/test_storage.py tests/test_usage.py tests/test_state.py tests/test_cgroups.py tests/test_e2e_preview.py tests/test_platform.py tests/test_services.py
 .venv/bin/mypy --check-untyped-defs --follow-imports=silent --ignore-missing-imports src/delegraft/security.py src/delegraft/storage.py src/delegraft/state.py src/delegraft/profiles.py src/delegraft/platform src/delegraft/egress.py src/delegraft/adapters/protected_opencode.py
 .venv/bin/delegraft doctor --json
 ```

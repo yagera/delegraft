@@ -68,16 +68,16 @@ Live mode requires explicit consent and `--confirm-live`; see `docs/development/
 
 ## Experimental protected egress path
 
-The protected path is explicit and currently Linux/bubblewrap-only. It requires
+The protected path is explicit and currently Linux/bubblewrap-only. It does not require or imply Trusted Local. It requires
 a private separate identity, a host-pinned destination allowlist and black-box
 verification. It is not selected by default and must not be used with a live
 provider until the separate identity is authenticated and the user consents.
 
 ```sh
-.venv/bin/delegraft mcp serve --trusted-local --protected-egress \
+.venv/bin/delegraft mcp serve --protected-egress \
   --project /path/to/project --worktrees /path/outside/project \
-  --identity /absolute/private/delegraft-identity \
-  --allow api.provider.example:443 \
+  --identity "$HOME/.local/share/delegraft-identity" \
+  --allow EXACT_PROVIDER_HOST:443 \
   --verification-mode blackbox --blackbox-program main.py \
   --blackbox-cases /path/outside/worktrees/cases.json
 ```

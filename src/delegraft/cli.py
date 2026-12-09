@@ -325,7 +325,11 @@ def main() -> None:
         from pathlib import Path
 
         settings = None
-        if args.trusted_local:
+        if args.trusted_local and args.protected_egress:
+            parser.error(
+                "Choose either --trusted-local or --protected-egress, not both"
+            )
+        if args.trusted_local or args.protected_egress:
             from delegraft.config import AgentConfig, load_agent
 
             try:
@@ -428,10 +432,11 @@ def main() -> None:
                     bwrap=args.bwrap,
                 )
                 settings["protected_egress"] = True
-            print(
-                "WARNING: Trusted Local runs the agent with your user permissions; it is not an OS sandbox.",
-                file=sys.stderr,
-            )
+            if not args.protected_egress:
+                print(
+                    "WARNING: Trusted Local runs the agent with your user permissions; it is not an OS sandbox.",
+                    file=sys.stderr,
+                )
         elif any(
             (
                 args.project,

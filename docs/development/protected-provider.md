@@ -105,3 +105,11 @@ copied or read.
   adapter, separate identity mounts, black-box verification remains external;
 - `tests/test_egress.py` — broker negatives and real OpenCode mock-provider
   sandbox test.
+
+## Service discovery and login conflict
+
+The initial `auth login` attempt failed because it used the managed OpenCode
+service on port 49374, already owned by the user's main service. The separate
+identity must use `--standalone` for authentication and protected execution.
+This was verified with `--standalone auth list` while the main service stayed
+untouched. See `docs/development/opencode-services.md`.
