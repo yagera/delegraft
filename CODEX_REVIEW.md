@@ -104,6 +104,16 @@ cgroup cleanup and TaskManager acceptance.
 7. What evidence is still required before Personal Developer Preview?
 8. What must be changed before any PR merge to `main`?
 
+## Provider evidence
+
+The separate identity is authenticated (`OpenCode Personal stored`). The catalog
+lists `opencode/deepseek-v4.1-flash-free`. Official OpenCode Console
+documentation lists its inference endpoint as
+`https://opencode.ai/inference/openai/v1/chat/completions` (host
+`opencode.ai:443`). This is documented endpoint evidence, not a runtime request;
+the current allowlist should use only `opencode.ai:443` until another required
+destination is proven. Entitlement is not proven until explicit live generation.
+
 ## Live E2E status
 
 Not run. Required before any claim:
