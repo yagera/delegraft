@@ -1,0 +1,22 @@
+name: Bug report
+description: Report reproducible incorrect behavior
+title: 'fix: '
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Remove secrets, credentials and private paths.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Versions and relevant diagnostic output
+      description: Redact sensitive information.

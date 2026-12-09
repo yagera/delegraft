@@ -1,0 +1,41 @@
+name: Platform
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/delegraft/platform/**'
+      - 'src/delegraft/**'
+      - 'tests/**'
+      - 'pyproject.toml'
+      - '.github/workflows/platform.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  platform:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e '.[dev]'
+      - run: python -c "import delegraft.cli, delegraft.mcp_server, delegraft.manager, delegraft.platform.factory"
+      - run: python -m unittest discover -s tests -v
+        timeout-minutes: 10
+      - run: delegraft doctor --json
+      - run: python -m pip wheel . --no-deps -w dist
+      - run: ruff check src tests scripts
+        if: runner.os == 'Linux'
+      - run: ruff format --check src/delegraft/security.py src/delegraft/storage.py src/delegraft/usage.py src/delegraft/state.py src/delegraft/cgroups.py src/delegraft/platform src/delegraft/egress.py src/delegraft/egress_bridge.py src/delegraft/sandbox_launcher.py src/delegraft/adapters/protected_opencode.py tests/test_egress.py tests/test_security.py tests/test_storage.py tests/test_usage.py tests/test_state.py tests/test_cgroups.py tests/test_e2e_preview.py tests/test_platform.py tests/test_services.py
+        if: runner.os == 'Linux'
+      - run: mypy --check-untyped-defs --follow-imports=silent --ignore-missing-imports src/delegraft/security.py src/delegraft/storage.py src/delegraft/state.py src/delegraft/profiles.py src/delegraft/platform src/delegraft/egress.py src/delegraft/adapters/protected_opencode.py
+        if: runner.os == 'Linux'
