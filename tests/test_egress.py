@@ -190,6 +190,25 @@ class EgressBrokerTests(unittest.TestCase):
         with self.assertRaises(EgressDenied):
             EgressPolicy([Destination("localhost", 80)])
 
+    def test_malformed_and_oversized_requests_fail_closed(self):
+        for request in (
+            b"BAD\r\n\r\n",
+            b"GET http://mock-provider.test/ HTTP/1.1\r\nX: "
+            + b"a" * 70000
+            + b"\r\n\r\n",
+        ):
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client.settimeout(5)
+            try:
+                client.connect(str(self.state / "egress.sock"))
+                client.sendall(request)
+                response = client.recv(1024)
+                self.assertTrue(
+                    response == b"" or b"502" in response or b"400" in response
+                )
+            finally:
+                client.close()
+
     def test_fail_closed_without_broker(self):
         missing = self.state / "missing.sock"
         with self.assertRaises((FileNotFoundError, OSError)):
