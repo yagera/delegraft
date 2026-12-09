@@ -12,10 +12,18 @@ class WorkspaceError(Exception):
 
 
 def _git(repo: Path, *args: str) -> bytes:
+    env = dict(
+        os.environ,
+        GIT_TERMINAL_PROMPT="0",
+        GIT_PAGER="cat",
+        PAGER="cat",
+    )
     result = subprocess.run(
         ["git", "-C", str(repo), *args],
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        env=env,
         check=False,
         timeout=30,
     )
