@@ -76,6 +76,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                 DELEGRAFT_STATE_DIR=str(root / "state"),
                 TEST_REPO=str(repo),
                 TEST_WORKTREES=directory,
+                TEST_DEBUG="1",
             )
             script = Path(__file__).with_name("mcp_fixture_server.py")
             params = StdioServerParameters(
@@ -111,7 +112,9 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertEqual(review["state"], "accepted")
                     self.assertEqual(review["session_id"], "fixture-session")
-                    cleanup = await call("cleanup_task", {"task_id": task_id})
+                    cleanup = await asyncio.wait_for(
+                        call("cleanup_task", {"task_id": task_id}), 15
+                    )
                     self.assertEqual(cleanup["error"], "cleanup_refused")
             self.assertIn("return 0", (repo / "answer.py").read_text())
 
