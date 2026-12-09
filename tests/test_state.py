@@ -105,8 +105,18 @@ class PersistenceSecretTests(unittest.IsolatedAsyncioTestCase):
             (repo / "file").write_text("original")
             subprocess.run(["git", "-C", str(repo), "add", "file"], check=True)
             subprocess.run(
-                ["git", "-C", str(repo), "-c", "user.name=Test",
-                 "-c", "user.email=test@example.invalid", "commit", "-qm", "initial"],
+                [
+                    "git",
+                    "-C",
+                    str(repo),
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-qm",
+                    "initial",
+                ],
                 check=True,
             )
             state = root / "state"
@@ -114,11 +124,19 @@ class PersistenceSecretTests(unittest.IsolatedAsyncioTestCase):
             try:
                 task = manager.submit(repo, root, secret, "model")
                 await manager.running[task]
-                await manager.verify_task(task, (sys.executable, "-c", f"print({secret!r})"))
+                await manager.verify_task(
+                    task, (sys.executable, "-c", f"print({secret!r})")
+                )
                 result = manager.result(task)
                 self.assertNotIn(secret, str(result))
-                self.assertNotIn(secret.encode(), (state / "tasks.sqlite3").read_bytes())
-                self.assertNotIn(secret.encode(), (state / "tasks.sqlite3-wal").read_bytes()
-                                 if (state / "tasks.sqlite3-wal").exists() else b"")
+                self.assertNotIn(
+                    secret.encode(), (state / "tasks.sqlite3").read_bytes()
+                )
+                self.assertNotIn(
+                    secret.encode(),
+                    (state / "tasks.sqlite3-wal").read_bytes()
+                    if (state / "tasks.sqlite3-wal").exists()
+                    else b"",
+                )
             finally:
                 await manager.close()
