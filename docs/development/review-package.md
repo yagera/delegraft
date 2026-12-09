@@ -80,9 +80,9 @@ consent. Full DLP and independent audit remain open.
 
 ## Cross-platform CI result
 
-On the current branch, `Platform` passes on Ubuntu (`91` tests, `10` skipped),
-macOS Apple Silicon (`107`, `26` skipped), macOS Intel (`107`, `26` skipped)
-and Windows x86_64 (`109`, `55` skipped). The Windows run exposed and fixed a
+On the current branch, `Platform` passes on Ubuntu (`92` tests, `12` skipped),
+macOS Apple Silicon (`108`, `28` skipped), macOS Intel (`108`, `28` skipped)
+and Windows x86_64 (`110`, `58` skipped). The Windows run exposed and fixed a
 real bug: Git subprocesses inherited MCP stdin and could hang; `workspace._git`
 now uses `stdin=DEVNULL`, a non-paging environment and `GIT_TERMINAL_PROMPT=0`.
 Worktree registration comparison is path-normalized. macOS `/var` vs
